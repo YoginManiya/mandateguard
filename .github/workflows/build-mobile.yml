@@ -1,0 +1,81 @@
+name: Build Web & Mobile (Android / iOS)
+
+on:
+  push:
+    branches: [main, feat/*]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  web-verify:
+    name: Test, Lint & Build Web/PWA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+
+  android-apk:
+    name: Build Android Debug APK
+    runs-on: ubuntu-latest
+    needs: web-verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Build Android APKs (playStore + demo-safe)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assemblePlayStoreDebug assembleDemoDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mandateguard-demo-safe-apk
+          path: android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mandateguard-playstore-apk
+          path: android/app/build/outputs/apk/playStore/debug/app-playStore-debug.apk
+          retention-days: 30
+
+  ios-simulator-build:
+    name: Verify iOS Project Build (macOS)
+    runs-on: macos-latest
+    needs: web-verify
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Build unsigned iOS Simulator app
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO \
+            build

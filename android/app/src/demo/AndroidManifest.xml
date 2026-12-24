@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      Demo / Direct-Install Flavor:
+      Removes BIND_NOTIFICATION_LISTENER_SERVICE so sideload testing in India
+      is NOT hard-blocked by Google Play Protect Enhanced Fraud Protection.
+      All other features (SMS/Email paste, XML/.eml import, Fix & Teach Trainer,
+      Calendar, Cancel Hub, Dispute Letters, 24h Local Reminders) work fully.
+      To test live background Notification Access, install the playStore flavor
+      via Google Play Internal Testing or adb.
+    -->
+    <application>
+        <service
+            android:name=".MandateNotificationListener"
+            tools:node="remove" />
+    </application>
+</manifest>
