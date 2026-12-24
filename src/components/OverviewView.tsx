@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   ArrowRight,
-  Plus,
   ScanText,
   ShieldCheck,
   Smartphone,
@@ -16,7 +15,6 @@ interface OverviewViewProps {
   isDemoMode: boolean
   onSelectMandate: (m: Mandate) => void
   onNavigate: (view: AppView) => void
-  onOpenAddModal: () => void
   onClearDemo: () => void
 }
 
@@ -25,7 +23,6 @@ export function OverviewView({
   isDemoMode,
   onSelectMandate,
   onNavigate,
-  onOpenAddModal,
   onClearDemo,
 }: OverviewViewProps) {
   const activeMandates = mandates.filter((m) => m.status === 'active' || m.status === 'trial')
@@ -45,7 +42,6 @@ export function OverviewView({
   const urgentTotal = urgentItems.reduce((sum, m) => sum + m.amount, 0)
   const hasZombie = urgentItems.some((m) => m.riskFlags.includes('zombie_charge'))
 
-  // Clean upcoming list: urgent first, then soonest due, max 5 rows
   const upcomingList = [...mandates]
     .filter((m) => m.status === 'active' || m.status === 'trial' || m.riskFlags.includes('zombie_charge'))
     .sort((a, b) => {
@@ -60,7 +56,6 @@ export function OverviewView({
 
   return (
     <div className="home-stack">
-      {/* Calm Monthly Total Hero */}
       <section className="hero-card" aria-label="Monthly AutoPay summary">
         <div className="hero-top">
           <span className="hero-eyebrow">Monthly AutoPay</span>
@@ -87,7 +82,6 @@ export function OverviewView({
         </div>
       </section>
 
-      {/* Single-line Alert Strip (only when actionable) */}
       {urgentItems.length > 0 && (
         <button
           type="button"
@@ -99,7 +93,7 @@ export function OverviewView({
             <strong>
               {urgentItems.length} alert{urgentItems.length === 1 ? '' : 's'}
             </strong>
-            <span>· {formatInr(urgentTotal)} due soon or flagged</span>
+            <span>· {formatInr(urgentTotal)} flagged</span>
           </span>
           <span className="alert-strip-cta">
             Review <ArrowRight size={14} />
@@ -107,29 +101,22 @@ export function OverviewView({
         </button>
       )}
 
-      {/* 3 Quick Actions */}
-      <section className="quick-actions" aria-label="Quick actions">
-        <button type="button" className="quick-action-btn" onClick={onOpenAddModal}>
+      {/* 2 focused actions (Add stays in the top bar only — no duplicate!) */}
+      <section className="quick-actions two" aria-label="Quick actions">
+        <button type="button" className="quick-action-btn row-mode" onClick={() => onNavigate('cancel-hub')}>
           <span className="quick-action-icon primary">
-            <Plus size={18} />
-          </span>
-          <span>Add</span>
-        </button>
-        <button type="button" className="quick-action-btn" onClick={() => onNavigate('scanner')}>
-          <span className="quick-action-icon">
-            <ScanText size={18} />
-          </span>
-          <span>Scan</span>
-        </button>
-        <button type="button" className="quick-action-btn" onClick={() => onNavigate('cancel-hub')}>
-          <span className="quick-action-icon">
             <Smartphone size={18} />
           </span>
           <span>MyUPI</span>
         </button>
+        <button type="button" className="quick-action-btn row-mode" onClick={() => onNavigate('scanner')}>
+          <span className="quick-action-icon">
+            <ScanText size={18} />
+          </span>
+          <span>Scan Alert</span>
+        </button>
       </section>
 
-      {/* Upcoming List */}
       <section className="card clean-card">
         <div className="card-header" style={{ marginBottom: 10 }}>
           <h2 className="card-title">Upcoming</h2>
@@ -144,15 +131,10 @@ export function OverviewView({
           <div className="empty-state" style={{ padding: '26px 14px' }}>
             <ShieldCheck size={34} color="#059669" />
             <h3>No AutoPays yet</h3>
-            <p>Check your UPI apps via MyUPI or paste a bank SMS / email to start tracking.</p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('cancel-hub')}>
-                Open MyUPI
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('scanner')}>
-                Scan Alert
-              </button>
-            </div>
+            <p>Open MyUPI to view all your active mandates or paste a bank alert.</p>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('cancel-hub')}>
+              Open MyUPI
+            </button>
           </div>
         ) : (
           <div className="mandate-list">

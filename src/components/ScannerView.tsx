@@ -1,11 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react'
-import {
-  Mail,
-  ShieldCheck,
-  Sparkles,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Mail, ShieldCheck, Sparkles, Upload, X } from 'lucide-react'
 import { loadActiveRulePack } from '../parser/rulePack'
 import { formatInr, parseRawBatch } from '../parser/smsParser'
 import {
@@ -38,29 +32,6 @@ const EVENT_LABELS: Record<ParsedSmsEvent['eventType'], { label: string; cls: st
   unknown: { label: 'Needs Review', cls: 'badge badge-neutral' },
 }
 
-const SAMPLE_SNIPPETS = [
-  {
-    label: 'Pre-Debit',
-    sender: 'AD-HDFCBK',
-    body: 'HDFC: ₹799 recurring Netflix 28Dec. Avl Bal ₹85,420.50. A/c XX4821',
-  },
-  {
-    label: 'Email ≤₹500',
-    sender: 'alerts@icicibank.com',
-    body: 'Subject: UPI AutoPay Pre-Debit Alert\n<html><body><div>Dear Customer, Your mandate of <b>&#8377;299.00</b> towards JioHotstar is scheduled on 27-Dec-2026 via PhonePe.</div></body></html>',
-  },
-  {
-    label: 'Hinglish',
-    sender: 'VM-AXISBK',
-    body: 'Alert: Aapka Spotify autopay Rs 119 kal kat jayega from A/c XX6612.',
-  },
-  {
-    label: 'Unseen',
-    sender: 'VK-NEWBNK',
-    body: 'NEWBNK Notice [SI-88421]: Rs.399.00 streambox subscription cycle 29/12.',
-  },
-]
-
 export function ScannerView({
   events,
   senderInput,
@@ -76,7 +47,6 @@ export function ScannerView({
     loadLearnedTemplates()
   )
 
-  // Teach / Fix Modal state (only reachable when an event needs review)
   const [teachingEvent, setTeachingEvent] = useState<ParsedSmsEvent | null>(null)
   const [teachMerchant, setTeachMerchant] = useState('')
   const [teachType, setTeachType] =
@@ -94,21 +64,23 @@ export function ScannerView({
       rawText.trim().startsWith('[') ||
       rawText.trim().startsWith('{')
         ? rawText
-        : `From: ${senderInput}\n${rawText}`
+        : senderInput.trim()
+        ? `From: ${senderInput.trim()}\n${rawText}`
+        : rawText
     return parseRawBatch(withSender, 'paste', { rulePack, learnedTemplates })
   }, [rawText, senderInput, rulePack, learnedTemplates])
 
   function handleSaveScan() {
     if (livePreview.length === 0) return
     onIngestEvents(livePreview)
-    const blocked = livePreview.filter(
-      (e) => e.eventType === 'ignored_otp' || e.eventType === 'ignored_promo'
-    ).length
     const kept = livePreview.filter(
       (e) => !['ignored_otp', 'ignored_promo', 'unknown'].includes(e.eventType)
     ).length
+    const blocked = livePreview.filter(
+      (e) => e.eventType === 'ignored_otp' || e.eventType === 'ignored_promo'
+    ).length
     setImportFeedback(
-      `Saved ${kept} alert${kept === 1 ? '' : 's'}${blocked > 0 ? ` · ${blocked} OTP/spam blocked` : ''}`
+      `Saved ${kept} alert${kept === 1 ? '' : 's'}${blocked > 0 ? ` · ${blocked} ignored` : ''}`
     )
     onRawTextChange('')
   }
@@ -126,19 +98,14 @@ export function ScannerView({
         : 'paste'
       const parsed = parseRawBatch(content, source, { rulePack, learnedTemplates })
       if (parsed.length === 0) {
-        setImportFeedback('No readable alerts found in that file.')
+        setImportFeedback('No readable alerts found in file.')
         return
       }
       onIngestEvents(parsed)
       const kept = parsed.filter(
         (ev) => !['ignored_otp', 'ignored_promo', 'unknown'].includes(ev.eventType)
       ).length
-      const blocked = parsed.filter(
-        (ev) => ev.eventType === 'ignored_otp' || ev.eventType === 'ignored_promo'
-      ).length
-      setImportFeedback(
-        `Imported ${kept} from ${file.name}${blocked > 0 ? ` · ${blocked} blocked` : ''}`
-      )
+      setImportFeedback(`Imported ${kept} alert${kept === 1 ? '' : 's'} from ${file.name}`)
     }
     reader.readAsText(file)
     e.target.value = ''
@@ -171,7 +138,7 @@ export function ScannerView({
     setLearnedTemplates(next)
     onReparseEvents?.()
     setTeachingEvent(null)
-    setImportFeedback(`Learned ${tpl.merchantName} format`)
+    setImportFeedback(`Saved format for ${tpl.merchantName}`)
   }
 
   const recentEvents = useMemo(
@@ -182,57 +149,23 @@ export function ScannerView({
   return (
     <div className="stack">
       <section className="card clean-card stack">
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 className="card-title">Scan SMS or Email</h2>
-            <p className="card-subtitle">
-              Supports SMS, UPI alerts &amp; bank emails (≤₹500). OTPs are ignored.
-            </p>
-          </div>
+        <div>
+          <h2 className="card-title">Scan SMS or Email</h2>
+          <p className="card-subtitle">Paste any bank or UPI alert. OTPs are ignored.</p>
         </div>
 
-        <div className="chip-bar scroll-chips">
-          {SAMPLE_SNIPPETS.map((tpl) => (
-            <button
-              key={tpl.label}
-              type="button"
-              className="chip"
-              onClick={() => {
-                onSenderChange(tpl.sender)
-                onRawTextChange(tpl.body)
-                setImportFeedback(null)
-              }}
-            >
-              {tpl.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="field">
-          <label htmlFor="sms-body">Message or email text</label>
-          <textarea
-            id="sms-body"
-            className="textarea"
-            style={{ minHeight: 112 }}
-            placeholder="Paste a bank SMS, UPI alert, or email here..."
-            value={rawText}
-            onChange={(e) => {
-              onRawTextChange(e.target.value)
-              setImportFeedback(null)
-            }}
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="sms-sender">Sender (optional)</label>
-          <input
-            id="sms-sender"
-            className="input mono"
-            placeholder="AD-HDFCBK or alerts@bank.com"
-            value={senderInput}
-            onChange={(e) => onSenderChange(e.target.value)}
-          />
-        </div>
+        <textarea
+          id="sms-body"
+          aria-label="Message or email text"
+          className="textarea"
+          style={{ minHeight: 132 }}
+          placeholder="Paste bank SMS, UPI AutoPay alert, or email..."
+          value={rawText}
+          onChange={(e) => {
+            onRawTextChange(e.target.value)
+            setImportFeedback(null)
+          }}
+        />
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
@@ -259,6 +192,19 @@ export function ScannerView({
           />
         </div>
 
+        <details className="subtle-details">
+          <summary>Optional sender ID</summary>
+          <input
+            id="sms-sender"
+            aria-label="Sender ID"
+            className="input mono"
+            style={{ marginTop: 8, width: '100%' }}
+            placeholder="e.g., AD-HDFCBK"
+            value={senderInput}
+            onChange={(e) => onSenderChange(e.target.value)}
+          />
+        </details>
+
         {importFeedback && (
           <div className="inline-feedback" role="status">
             {importFeedback}
@@ -266,14 +212,12 @@ export function ScannerView({
         )}
       </section>
 
-      {/* Live Preview — only shown when text is entered */}
       {livePreview.length > 0 && (
         <section className="card clean-card stack">
           <h3 className="card-title">Preview ({livePreview.length})</h3>
           {livePreview.map((ev) => {
             const meta = EVENT_LABELS[ev.eventType]
-            const showTeach =
-              Boolean(ev.needsReview) || ev.eventType === 'unknown'
+            const showTeach = Boolean(ev.needsReview) || ev.eventType === 'unknown'
             return (
               <div key={ev.id} className="timeline-item">
                 <div className="timeline-head" style={{ flexWrap: 'wrap' }}>
@@ -282,11 +226,6 @@ export function ScannerView({
                     {ev.channel === 'email' && (
                       <span className="badge badge-info">
                         <Mail size={10} /> Email
-                      </span>
-                    )}
-                    {ev.parseMethod === 'learned_template' && (
-                      <span className="badge badge-safe">
-                        <Sparkles size={10} /> Learned
                       </span>
                     )}
                   </div>
@@ -333,10 +272,9 @@ export function ScannerView({
         </section>
       )}
 
-      {/* Optional Collapsed History */}
       {recentEvents.length > 0 && (
         <details className="card clean-card recent-details">
-          <summary>Recent scans ({events.length})</summary>
+          <summary>Recent ({events.length})</summary>
           <div className="timeline" style={{ marginTop: 12 }}>
             {recentEvents.map((ev) => {
               const meta = EVENT_LABELS[ev.eventType]
@@ -359,7 +297,6 @@ export function ScannerView({
         </details>
       )}
 
-      {/* Fix & Teach Modal */}
       {teachingEvent && (
         <div
           className="backdrop center"
@@ -368,14 +305,9 @@ export function ScannerView({
           aria-modal="true"
           aria-label="Fix and Teach"
         >
-          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>Teach This Format</h2>
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-muted)' }}>
-                  Saved locally without account digits or amounts.
-                </p>
-              </div>
+              <h2 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>Teach This Format</h2>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -405,9 +337,9 @@ export function ScannerView({
                     value={teachType}
                     onChange={(e) => setTeachType(e.target.value as typeof teachType)}
                   >
-                    <option value="pre_debit">Pre-Debit Alert</option>
-                    <option value="mandate_created">Mandate Created</option>
-                    <option value="debit_executed">AutoPay Debited</option>
+                    <option value="pre_debit">Pre-Debit</option>
+                    <option value="mandate_created">Created</option>
+                    <option value="debit_executed">Debited</option>
                     <option value="mandate_paused">Paused</option>
                     <option value="mandate_revoked">Stopped</option>
                     <option value="debit_failed">Failed</option>
@@ -430,11 +362,7 @@ export function ScannerView({
               </div>
             </div>
             <div className="drawer-foot" style={{ justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setTeachingEvent(null)}
-              >
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTeachingEvent(null)}>
                 Cancel
               </button>
               <button
@@ -443,7 +371,7 @@ export function ScannerView({
                 disabled={!teachMerchant.trim()}
                 onClick={handleSaveLearnedTemplate}
               >
-                <Sparkles size={14} /> Save Format
+                Save Format
               </button>
             </div>
           </div>

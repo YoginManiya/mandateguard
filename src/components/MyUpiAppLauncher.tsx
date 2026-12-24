@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   ExternalLink,
   Info,
   Search,
+  ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -27,8 +30,11 @@ interface MyUpiAppLauncherProps {
   onToast: (msg: string) => void
 }
 
+const NPCI_MYUPI_URL = 'https://upihelp.npci.org.in/'
+const POPULAR_IDS = ['phonepe', 'paytm', 'bhim', 'gpay', 'amazon-pay', 'navi']
+
 const FILTERS: Array<{ id: MyUpiFilterKey; label: string }> = [
-  { id: 'myupi', label: 'MyUPI (20)' },
+  { id: 'myupi', label: 'MyUPI' },
   { id: 'direct', label: 'Other UPI' },
   { id: 'sihub', label: 'Cards' },
   { id: 'stores', label: 'Stores' },
@@ -39,17 +45,11 @@ const QUICK_PATHS: Record<string, string> = {
   phonepe: '? Help → MyUPI',
   paytm: 'Profile → Settings → MyUPI',
   gpay: 'Profile → Autopay',
-  amazonpay: 'Amazon Pay → Subscriptions',
-  cred: 'Settings → Autopay',
-  whatsapp: 'Payments → Autopay',
+  'amazon-pay': 'Amazon Pay → Subscriptions',
+  navi: 'Profile → MyUPI',
   'play-store': 'Payments & subscriptions',
   'apple-store': 'Settings → Subscriptions',
 }
-
-const SAMPLE_IMPORT = `Netflix - ₹649 - Monthly - Active
-Spotify ₹119 monthly Paytm
-ZEE5 Rs 1199 yearly
-Canva Pro | 500 | PhonePe | 2026-12-28`
 
 function getQuickPathHint(app: HubAppItem): string {
   if (QUICK_PATHS[app.id]) return QUICK_PATHS[app.id]
@@ -69,16 +69,23 @@ export function MyUpiAppLauncher({
   onImportMandates,
   onToast,
 }: MyUpiAppLauncherProps) {
+  const [showAll, setShowAll] = useState(false)
   const [infoApp, setInfoApp] = useState<HubAppItem | null>(null)
   const [showImporterFor, setShowImporterFor] = useState<string | null>(null)
   const [importText, setImportText] = useState('')
 
-  const filteredApps = useMemo(() => {
+  const popularApps = useMemo(
+    () =>
+      POPULAR_IDS.map((id) => HUB_APPS.find((a) => a.id === id)).filter(
+        (a): a is HubAppItem => Boolean(a)
+      ),
+    []
+  )
+
+  const extraApps = useMemo(() => {
     const q = search.trim().toLowerCase()
     return HUB_APPS.filter((app) => {
-      if (q) {
-        return `${app.name} ${app.shortName}`.toLowerCase().includes(q)
-      }
+      if (q) return `${app.name} ${app.shortName}`.toLowerCase().includes(q)
       if (filter === 'myupi') return app.supportsMyUpi
       if (filter === 'direct') return app.category === 'direct_upi'
       if (filter === 'sihub') return app.category === 'sihub_card'
@@ -92,6 +99,12 @@ export function MyUpiAppLauncher({
     return parsePortalMandateList(importText, showImporterFor || 'MyUPI')
   }, [importText, showImporterFor])
 
+  async function handleOpenOfficialPortal() {
+    onAppLaunched('MyUPI')
+    await launchExternalAppOrUrl({ webUrl: NPCI_MYUPI_URL })
+    onToast('Opened official NPCI MyUPI')
+  }
+
   async function handleOneTapLaunch(app: HubAppItem) {
     onAppLaunched(app.shortName)
     const hint = getQuickPathHint(app)
@@ -100,26 +113,49 @@ export function MyUpiAppLauncher({
       webUrl: app.webUrl,
       iosStoreUrl: app.iosStoreUrl,
     })
-    onToast(
-      mode === 'app'
-        ? `${app.shortName}: ${hint}`
-        : `Opened ${app.shortName} · ${hint}`
-    )
+    onToast(mode === 'app' ? `${app.shortName}: ${hint}` : `Opened ${app.shortName}`)
   }
 
   function handleConfirmImport() {
     if (importDrafts.length === 0) return
-    const created = draftsToMandates(importDrafts)
-    onImportMandates(created)
+    onImportMandates(draftsToMandates(importDrafts))
     setImportText('')
     setShowImporterFor(null)
     setInfoApp(null)
     onDismissLastLaunched()
   }
 
+  function renderAppTile(app: HubAppItem) {
+    return (
+      <div key={app.id} className="app-tile-wrap">
+        <button
+          type="button"
+          className="app-tile"
+          onClick={() => void handleOneTapLaunch(app)}
+          aria-label={`Open ${app.name}`}
+        >
+          <div className="app-tile-icon" style={{ background: app.accent }}>
+            {app.monogram}
+          </div>
+          <span className="app-tile-name">{app.shortName}</span>
+        </button>
+        <button
+          type="button"
+          className="app-tile-info"
+          aria-label={`Steps for ${app.shortName}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            setInfoApp(app)
+          }}
+        >
+          <Info size={13} />
+        </button>
+      </div>
+    )
+  }
+
   return (
     <div className="stack">
-      {/* Return-from-app quick import strip */}
       {lastLaunchedApp && (
         <div className="return-strip" role="status">
           <button
@@ -129,14 +165,14 @@ export function MyUpiAppLauncher({
           >
             <ClipboardPaste size={15} />
             <span>
-              Back from <strong>{lastLaunchedApp.name}</strong> · + Import AutoPays you saw
+              Back from <strong>{lastLaunchedApp.name}</strong> · Import AutoPays
             </span>
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-icon"
             style={{ width: 28, height: 28, padding: 0 }}
-            aria-label="Dismiss import prompt"
+            aria-label="Dismiss"
             onClick={onDismissLastLaunched}
           >
             <X size={14} />
@@ -144,93 +180,90 @@ export function MyUpiAppLauncher({
         </div>
       )}
 
-      <section className="card clean-card stack">
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 className="card-title">MyUPI Launcher</h2>
-            <p className="card-subtitle">Tap any icon to open its AutoPay list</p>
-          </div>
+      {/* Primary Action: Real NPCI MyUPI Auto-Verify Portal */}
+      <section className="npci-hero-card">
+        <div className="npci-hero-head">
+          <ShieldCheck size={20} color="#34d399" />
+          <span>Official NPCI MyUPI</span>
+        </div>
+        <p className="npci-hero-copy">
+          Verifies via PhonePe, Paytm or BHIM in 1–2 seconds and shows every UPI AutoPay across your apps.
+        </p>
+        <div className="npci-hero-actions">
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary"
+            style={{ flex: 1 }}
+            onClick={() => void handleOpenOfficialPortal()}
+          >
+            Open upihelp.npci.org.in <ExternalLink size={14} />
+          </button>
+          <button
+            type="button"
+            className="btn npci-import-btn"
             onClick={() => setShowImporterFor(lastLaunchedApp?.name || 'MyUPI')}
           >
             <ClipboardPaste size={14} /> Import
           </button>
         </div>
-
-        {/* Honest single-line NPCI reality note */}
-        <p className="myupi-note">
-          NPCI runs MyUPI inside these 20 apps only — third-party apps can&apos;t silently auto-fetch mandates without an NPCI PSP license. GPay, Amazon Pay &amp; CRED users can open <strong>BHIM</strong>, <strong>PhonePe</strong>, or <strong>Paytm</strong> to see every app&apos;s AutoPays.
+        <p className="npci-hero-honest">
+          PhonePe only returns AutoPay data to NPCI&apos;s signed site — third-party apps can&apos;t auto-pull it.
         </p>
+      </section>
 
-        {/* Search + 4 Clean Filter Chips */}
-        <div className="search-wrap" style={{ minWidth: 0 }}>
-          <Search size={16} />
-          <input
-            type="search"
-            className="input"
-            placeholder="Find BHIM, PhonePe, Paytm, GPay, SBI..."
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-          />
+      {/* Only the 6 Popular Apps by Default */}
+      <section className="card clean-card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">Quick Open</h2>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowAll((prev) => !prev)}
+          >
+            {showAll ? 'Hide more' : 'More banks & cards'}
+            {showAll ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
         </div>
 
-        <div className="chip-bar scroll-chips">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              className={`chip ${filter === f.id && !search.trim() ? 'active' : ''}`}
-              onClick={() => {
-                onSearchChange('')
-                onFilterChange(f.id)
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="app-launcher-grid popular-grid">
+          {popularApps.map(renderAppTile)}
         </div>
 
-        {/* Clean 1-Tap App Icon Grid */}
-        {filteredApps.length === 0 ? (
-          <div className="empty-state" style={{ padding: '20px 10px' }}>
-            <p style={{ margin: 0 }}>No apps match &ldquo;{search}&rdquo;.</p>
-          </div>
-        ) : (
-          <div className="app-launcher-grid">
-            {filteredApps.map((app) => (
-              <div key={app.id} className="app-tile-wrap">
+        {showAll && (
+          <div className="stack" style={{ gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+            <div className="search-wrap" style={{ minWidth: 0 }}>
+              <Search size={16} />
+              <input
+                type="search"
+                className="input"
+                placeholder="Search banks or portals..."
+                value={search}
+                onChange={(e) => onSearchChange(e.target.value)}
+              />
+            </div>
+
+            <div className="chip-bar scroll-chips">
+              {FILTERS.map((f) => (
                 <button
+                  key={f.id}
                   type="button"
-                  className="app-tile"
-                  onClick={() => void handleOneTapLaunch(app)}
-                  aria-label={`Open ${app.name}`}
-                >
-                  {app.fastestBadge && <span className="app-tile-dot" title="Fastest MyUPI" />}
-                  <div className="app-tile-icon" style={{ background: app.accent }}>
-                    {app.monogram}
-                  </div>
-                  <span className="app-tile-name">{app.shortName}</span>
-                </button>
-                <button
-                  type="button"
-                  className="app-tile-info"
-                  aria-label={`Steps for ${app.shortName}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setInfoApp(app)
+                  className={`chip ${filter === f.id && !search.trim() ? 'active' : ''}`}
+                  onClick={() => {
+                    onSearchChange('')
+                    onFilterChange(f.id)
                   }}
                 >
-                  <Info size={13} />
+                  {f.label}
                 </button>
-              </div>
-            ))}
+              ))}
+            </div>
+
+            <div className="app-launcher-grid">{extraApps.map(renderAppTile)}</div>
           </div>
         )}
       </section>
 
-      {/* Optional Info Sheet (only opened via subtle info icon) */}
+      {/* Optional Info Sheet */}
       {infoApp && (
         <div
           className="backdrop center"
@@ -239,7 +272,7 @@ export function MyUpiAppLauncher({
           aria-modal="true"
           aria-label={infoApp.name}
         >
-          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                 <div className="app-tile-icon" style={{ background: infoApp.accent, width: 40, height: 40 }}>
@@ -247,19 +280,11 @@ export function MyUpiAppLauncher({
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>{infoApp.name}</h3>
-                  <div style={{ marginTop: 2 }}>
-                    {infoApp.supportsMyUpi ? (
-                      <span className="badge badge-safe">
-                        <CheckCircle2 size={10} /> MyUPI
-                      </span>
-                    ) : infoApp.category === 'direct_upi' ? (
-                      <span className="badge badge-warn">Not on MyUPI</span>
-                    ) : infoApp.category === 'sihub_card' ? (
-                      <span className="badge badge-info">Card SIHUB</span>
-                    ) : (
-                      <span className="badge badge-neutral">App Store</span>
-                    )}
-                  </div>
+                  {infoApp.supportsMyUpi && (
+                    <span className="badge badge-safe" style={{ marginTop: 3 }}>
+                      <CheckCircle2 size={10} /> MyUPI
+                    </span>
+                  )}
                 </div>
               </div>
               <button
@@ -271,64 +296,45 @@ export function MyUpiAppLauncher({
                 <X size={19} />
               </button>
             </div>
-
             <div className="drawer-body stack">
               <ol className="steps-list">
                 {infoApp.steps.map((s, idx) => (
                   <li key={idx}>{s}</li>
                 ))}
               </ol>
-
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted)' }}>{infoApp.note}</p>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 1, minWidth: 140 }}
-                  onClick={() => {
-                    const target = infoApp
-                    setInfoApp(null)
-                    void handleOneTapLaunch(target)
-                  }}
-                >
-                  Open {infoApp.shortName} <ExternalLink size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ flex: 1, minWidth: 140 }}
-                  onClick={() => {
-                    const name = infoApp.shortName
-                    setInfoApp(null)
-                    setShowImporterFor(name)
-                  }}
-                >
-                  <ClipboardPaste size={14} /> Import List
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const target = infoApp
+                  setInfoApp(null)
+                  void handleOneTapLaunch(target)
+                }}
+              >
+                Open {infoApp.shortName} <ExternalLink size={14} />
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Bulk Mandate List Importer Modal */}
+      {/* Bulk Importer Modal */}
       {showImporterFor && (
         <div
           className="backdrop center"
           onClick={() => setShowImporterFor(null)}
           role="dialog"
           aria-modal="true"
-          aria-label="Import Mandates"
+          aria-label="Import AutoPays"
         >
-          <div className="modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
                 <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800 }}>
                   Import from {showImporterFor}
                 </h3>
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-muted)' }}>
-                  Paste or type one AutoPay per line.
+                  Type or paste one AutoPay per line (e.g. <code>Netflix 649 monthly</code>)
                 </p>
               </div>
               <button
@@ -342,31 +348,15 @@ export function MyUpiAppLauncher({
             </div>
 
             <div className="drawer-body stack">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                  e.g. <code>Netflix 649 monthly</code>
-                </span>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => setImportText(SAMPLE_IMPORT)}
-                >
-                  Try Example
-                </button>
-              </div>
-
               <textarea
                 className="textarea"
-                placeholder={SAMPLE_IMPORT}
+                placeholder={`Netflix 649 monthly\nSpotify 119 monthly Paytm\nZEE5 1199 yearly`}
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
               />
 
               {importDrafts.length > 0 && (
                 <div className="stack" style={{ gap: 6 }}>
-                  <div className="info-box-label">
-                    Ready to save ({importDrafts.length})
-                  </div>
                   {importDrafts.map((d) => (
                     <div
                       key={d.id}
@@ -375,14 +365,13 @@ export function MyUpiAppLauncher({
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        gap: 8,
                         padding: '8px 12px',
                       }}
                     >
                       <div>
                         <strong style={{ fontSize: 13 }}>{d.merchantName}</strong>
                         <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                          {d.frequency} · {d.status} · {d.upiApp || d.issuer}
+                          {d.frequency} · {d.upiApp || d.issuer}
                         </div>
                       </div>
                       <span className="mono" style={{ fontWeight: 700, fontSize: 13.5 }}>
@@ -408,7 +397,7 @@ export function MyUpiAppLauncher({
                 disabled={importDrafts.length === 0}
                 onClick={handleConfirmImport}
               >
-                <Sparkles size={14} /> Import {importDrafts.length || ''}
+                <Sparkles size={14} /> Save {importDrafts.length || ''}
               </button>
             </div>
           </div>

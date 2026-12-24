@@ -8,8 +8,6 @@ import {
   Plus,
   Settings,
   Lock,
-  ClipboardPaste,
-  X,
 } from 'lucide-react'
 import { AddManualModal } from './components/AddManualModal'
 import { CancelHubView } from './components/CancelHubView'
@@ -25,14 +23,11 @@ import { parseSmsMessage } from './parser/smsParser'
 import type { AppView, Mandate, ParsedSmsEvent, RawSmsInput } from './types/mandate'
 import {
   attachMobileListeners,
-  checkClipboardForAutoPaySms,
   drainAndroidPendingAlerts,
   initNativeChrome,
 } from './utils/mobileBridge'
 import {
   clearAllStorage,
-  createInitialDemoState,
-  exportAsJson,
   exportMandatesAsCsv,
   loadState,
   saveState,
@@ -73,10 +68,8 @@ export function App() {
     }
   })
   const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false)
-  const [clipboardCandidate, setClipboardCandidate] = useState<RawSmsInput | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
-  // Branded splash overlay plays ONCE per cold start only (skipped on resume)
   const [splashStage, setSplashStage] = useState<'visible' | 'fading' | 'hidden'>(() =>
     claimColdStartSplash() ? 'visible' : 'hidden'
   )
@@ -96,7 +89,6 @@ export function App() {
     saveUiState(ui)
   }, [ui])
 
-  // Cold-start splash reveal animation (~650ms hold + ~280ms fade)
   useEffect(() => {
     if (splashStage !== 'visible') return
     const fadeTimer = window.setTimeout(() => setSplashStage('fading'), 650)
@@ -107,7 +99,6 @@ export function App() {
     }
   }, [splashStage])
 
-  // Restore scroll position once after cold restart
   useEffect(() => {
     if (restoredScrollRef.current) return
     restoredScrollRef.current = true
@@ -117,7 +108,6 @@ export function App() {
     }
   }, [])
 
-  // Save exact scroll & UI state on backgrounding / tab switch / app switch
   useEffect(() => {
     let scrollSaveTimer: number | null = null
     const flushScroll = () => {
@@ -232,16 +222,6 @@ export function App() {
     return ingestRawInputs(queued, `Synced ${queued.length} alert(s)`)
   }, [ingestRawInputs])
 
-  const handleCheckClipboard = useCallback(async (): Promise<void> => {
-    const candidate = await checkClipboardForAutoPaySms()
-    if (!candidate) {
-      showToast('No AutoPay alert in clipboard')
-      return
-    }
-    setClipboardCandidate(candidate)
-  }, [showToast])
-
-  // Native lifecycle: status bar, background alert sync, hardware back button, deep links
   useEffect(() => {
     void initNativeChrome()
 
@@ -417,7 +397,7 @@ export function App() {
     }
     stateRef.current = nextState
     setState(nextState)
-    showToast(`Imported ${fresh.length} AutoPay(s)`)
+    showToast(`Saved ${fresh.length} AutoPay(s)`)
   }
 
   function handleClearDemo() {
@@ -426,14 +406,6 @@ export function App() {
     setState(next)
     updateUi({ selectedMandateId: null })
     showToast('Demo cleared')
-  }
-
-  function handleResetDemo() {
-    const demo = createInitialDemoState()
-    stateRef.current = demo
-    setState(demo)
-    updateUi({ selectedMandateId: null })
-    showToast('Demo loaded')
   }
 
   function handleClearAll() {
@@ -461,12 +433,7 @@ export function App() {
     icon: typeof Home
     badge?: number
   }> = [
-    {
-      id: 'overview',
-      label: 'Home',
-      icon: Home,
-      badge: urgentCount || undefined,
-    },
+    { id: 'overview', label: 'Home', icon: Home, badge: urgentCount || undefined },
     { id: 'mandates', label: 'Subs', icon: Layers },
     { id: 'cancel-hub', label: 'MyUPI', icon: Smartphone },
     { id: 'scanner', label: 'Scan', icon: ScanText },
@@ -476,7 +443,6 @@ export function App() {
 
   return (
     <div className="app-shell">
-      {/* Branded Cold-Start Splash Screen */}
       {splashStage !== 'hidden' && (
         <div
           className={`splash-overlay ${splashStage === 'fading' ? 'fading' : ''}`}
@@ -487,12 +453,11 @@ export function App() {
               <ShieldCheck size={42} strokeWidth={2.3} />
             </div>
             <div className="splash-wordmark">MandateGuard</div>
-            <div className="splash-tagline">Local AutoPay Guard</div>
+            <div className="splash-tagline">AutoPay Guard</div>
           </div>
         </div>
       )}
 
-      {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
@@ -522,16 +487,6 @@ export function App() {
           })}
         </nav>
 
-        <button
-          type="button"
-          className="nav-btn"
-          style={{ marginBottom: 8 }}
-          onClick={() => updateUi({ showSettings: true, settingsSection: 'general' })}
-        >
-          <Settings size={18} />
-          <span>Settings</span>
-        </button>
-
         <div className="privacy-pill-card">
           <div className="privacy-pill-head">
             <Lock size={13} /> On-device only
@@ -540,7 +495,6 @@ export function App() {
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-title-group">
@@ -572,38 +526,12 @@ export function App() {
         </header>
 
         <main className="content">
-          {clipboardCandidate && (
-            <div className="return-strip" style={{ marginBottom: 14 }} role="status">
-              <button
-                type="button"
-                className="return-strip-main"
-                onClick={() => {
-                  ingestRawInputs([clipboardCandidate], 'Saved copied alert')
-                  setClipboardCandidate(null)
-                }}
-              >
-                <ClipboardPaste size={15} />
-                <span>AutoPay SMS in clipboard · Save now</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-icon"
-                style={{ width: 28, height: 28, padding: 0 }}
-                aria-label="Dismiss clipboard alert"
-                onClick={() => setClipboardCandidate(null)}
-              >
-                <X size={14} />
-              </button>
-            </div>
-          )}
-
           {activeNavView === 'overview' && (
             <OverviewView
               mandates={state.mandates}
               isDemoMode={state.isDemoMode}
               onSelectMandate={(m) => updateUi({ selectedMandateId: m.id })}
               onNavigate={navigate}
-              onOpenAddModal={() => updateUi({ showAddModal: true })}
               onClearDemo={handleClearDemo}
             />
           )}
@@ -650,7 +578,6 @@ export function App() {
         </main>
       </div>
 
-      {/* Clean 4-Tab Mobile Bottom Navigation */}
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {navItems.map((item) => {
           const Icon = item.icon
@@ -669,7 +596,6 @@ export function App() {
         })}
       </nav>
 
-      {/* Mandate Detail Drawer */}
       {selectedMandate && (
         <MandateDrawer
           mandate={selectedMandate}
@@ -688,7 +614,6 @@ export function App() {
         />
       )}
 
-      {/* Add Manual Subscription Modal */}
       {ui.showAddModal && (
         <AddManualModal
           onClose={() => updateUi({ showAddModal: false })}
@@ -696,35 +621,25 @@ export function App() {
         />
       )}
 
-      {/* Settings Modal (Alerts, Dispute Letter, Backup, Rule Pack, Reset) */}
       {ui.showSettings && (
         <SettingsModal
           mandates={state.mandates}
           isDemoMode={state.isDemoMode}
-          initialSection={ui.settingsSection}
+          openDisputeInitially={ui.settingsSection === 'dispute'}
           initialDisputeMandateId={ui.disputeMandateId}
-          onSectionChange={(settingsSection) => updateUi({ settingsSection })}
           onClose={() => updateUi({ showSettings: false })}
           onSyncAndroid={syncAndroidBackgroundQueue}
-          onCheckClipboard={handleCheckClipboard}
-          onExportJson={() => {
-            exportAsJson(state)
-            showToast('JSON exported')
-          }}
           onExportCsv={() => {
             exportMandatesAsCsv(state.mandates)
             showToast('CSV exported')
           }}
           onClearDemo={handleClearDemo}
-          onResetDemo={handleResetDemo}
           onClearAll={handleClearAll}
-          onOpenWizard={() => setShowOnboarding(true)}
           onOpenPrivacyPolicy={() => setShowPrivacyPolicy(true)}
           onToast={showToast}
         />
       )}
 
-      {/* Simplified First-Launch Welcome Modal */}
       {showOnboarding && (
         <OnboardingModal
           mandates={state.mandates}
@@ -755,7 +670,6 @@ export function App() {
 
       {showPrivacyPolicy && <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />}
 
-      {/* Toast Feedback */}
       {toast && (
         <div className="toast" role="status">
           <ShieldCheck size={15} color="#34d399" /> {toast}

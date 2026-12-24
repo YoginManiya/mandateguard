@@ -1,6 +1,6 @@
 import type { AppView } from '../types/mandate'
 
-export type SubsFilterTab = 'all' | 'upcoming' | 'trials' | 'issues' | 'paused' | 'stopped'
+export type SubsFilterTab = 'all' | 'upcoming' | 'issues' | 'stopped'
 export type SubsMode = 'list' | 'calendar'
 export type MyUpiFilterKey = 'myupi' | 'direct' | 'sihub' | 'stores'
 export type SettingsSection = 'general' | 'dispute' | 'data'
@@ -50,7 +50,7 @@ export const DEFAULT_UI_STATE: PersistedUiState = {
 }
 
 const VALID_VIEWS: AppView[] = ['overview', 'mandates', 'calendar', 'scanner', 'cancel-hub']
-const VALID_SUBS_TABS: SubsFilterTab[] = ['all', 'upcoming', 'trials', 'issues', 'paused', 'stopped']
+const VALID_SUBS_TABS: SubsFilterTab[] = ['all', 'upcoming', 'issues', 'stopped']
 const VALID_MYUPI_FILTERS: MyUpiFilterKey[] = ['myupi', 'direct', 'sihub', 'stores']
 const VALID_SETTINGS_SECTIONS: SettingsSection[] = ['general', 'dispute', 'data']
 

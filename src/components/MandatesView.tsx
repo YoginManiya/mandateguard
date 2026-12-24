@@ -21,9 +21,7 @@ interface MandatesViewProps {
 const TABS: Array<{ id: SubsFilterTab; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'upcoming', label: 'Upcoming' },
-  { id: 'trials', label: 'Trials' },
   { id: 'issues', label: 'Issues' },
-  { id: 'paused', label: 'Paused' },
   { id: 'stopped', label: 'Stopped' },
 ]
 
@@ -47,19 +45,15 @@ export function MandatesView({
       ) {
         return false
       }
-      if (tab === 'trials' && m.status !== 'trial' && !m.riskFlags.includes('trial_converting')) {
-        return false
-      }
       if (
         tab === 'issues' &&
         !m.riskFlags.some((f) =>
-          ['pdn_24h_urgent', 'price_hike', 'duplicate', 'zombie_charge', 'high_max_cap'].includes(f)
+          ['pdn_24h_urgent', 'trial_converting', 'price_hike', 'duplicate', 'zombie_charge', 'high_max_cap'].includes(f)
         )
       ) {
         return false
       }
-      if (tab === 'paused' && m.status !== 'paused') return false
-      if (tab === 'stopped' && m.status !== 'cancelled') return false
+      if (tab === 'stopped' && m.status !== 'cancelled' && m.status !== 'paused') return false
 
       if (q) {
         const hay = `${m.merchantName} ${m.issuer} ${m.upiApp || ''} ${m.category} ${m.maskedAccount || ''}`.toLowerCase()
@@ -144,7 +138,7 @@ export function MandatesView({
               <h3>Nothing here</h3>
               <p>Try another filter or add a subscription.</p>
               <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAddModal}>
-                <Plus size={14} /> Add Subscription
+                <Plus size={14} /> Add
               </button>
             </div>
           ) : (
