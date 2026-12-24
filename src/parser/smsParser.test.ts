@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildSampleSmsInbox } from '../data/sampleSms'
+import { parseIngestDeepLink } from '../utils/mobileBridge'
 import { computeShieldStats, reconcileMandates } from './reconciler'
 import { parseAndroidBackupXml, parseRawBatch, parseSmsMessage } from './smsParser'
 
@@ -141,5 +142,25 @@ describe('reconciler — Risk & Lifecycle Intelligence', () => {
 
     const zerodha = mandates.find((m) => m.merchantKey === 'zerodha-coin')
     expect(zerodha?.isEssential).toBe(true)
+  })
+})
+
+describe('mobileBridge — iOS Shortcuts & Deep Link Ingest', () => {
+  it('parses mandateguard://ingest URL forwarded from iOS Shortcuts', () => {
+    const url =
+      'mandateguard://ingest?sender=AD-HDFCBK&body=' +
+      encodeURIComponent('Pre-Debit Notification: Rs.1950.00 towards ChatGPT Plus will be debited tomorrow.')
+    const input = parseIngestDeepLink(url)
+    expect(input).not.toBeNull()
+    expect(input?.sender).toBe('AD-HDFCBK')
+    const parsed = parseSmsMessage(input!)
+    expect(parsed.eventType).toBe('pre_debit')
+    expect(parsed.merchantKey).toBe('chatgpt')
+    expect(parsed.amount).toBe(1950)
+  })
+
+  it('rejects non-mandateguard URLs or empty bodies', () => {
+    expect(parseIngestDeepLink('https://example.com/?body=hello')).toBeNull()
+    expect(parseIngestDeepLink('mandateguard://ingest?sender=HDFC')).toBeNull()
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   LayoutDashboard,
   Layers,
@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Plus,
   Lock,
+  ClipboardPaste,
 } from 'lucide-react'
 import { AddManualModal } from './components/AddManualModal'
 import { CancelHubView } from './components/CancelHubView'
@@ -18,7 +19,13 @@ import { OverviewView } from './components/OverviewView'
 import { ScannerView } from './components/ScannerView'
 import { computeShieldStats, reconcileMandates } from './parser/reconciler'
 import { parseSmsMessage } from './parser/smsParser'
-import type { AppView, Mandate, ParsedSmsEvent } from './types/mandate'
+import type { AppView, Mandate, ParsedSmsEvent, RawSmsInput } from './types/mandate'
+import {
+  attachMobileListeners,
+  checkClipboardForAutoPaySms,
+  drainAndroidPendingAlerts,
+  initNativeChrome,
+} from './utils/mobileBridge'
 import {
   clearAllStorage,
   createInitialDemoState,
@@ -54,7 +61,7 @@ const VIEW_META: Record<AppView, { title: string; subtitle: string }> = {
   },
   'cancel-hub': {
     title: 'Cancel Hub',
-    subtitle: 'NPCI Kill Switch, bank SIHUB portals, dispute letters & local backup',
+    subtitle: 'NPCI Kill Switch, bank SIHUB portals, mobile setup & local backup',
   },
 }
 
@@ -64,6 +71,7 @@ export function App() {
   const [selectedMandateId, setSelectedMandateId] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [disputeMandateId, setDisputeMandateId] = useState<string | null>(null)
+  const [clipboardCandidate, setClipboardCandidate] = useState<RawSmsInput | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const shieldStats = useMemo(() => computeShieldStats(state.events), [state.events])
@@ -86,43 +94,96 @@ export function App() {
     [state.mandates]
   )
 
-  function showToast(msg: string) {
+  const showToast = useCallback((msg: string) => {
     setToast(msg)
     window.setTimeout(() => {
       setToast((cur) => (cur === msg ? null : cur))
     }, 2600)
-  }
+  }, [])
+
+  const ingestRawInputs = useCallback((inputs: RawSmsInput[], toastLabel?: string): number => {
+    if (inputs.length === 0) return 0
+    const parsedList = inputs.map((input) => parseSmsMessage(input))
+    let addedCount = 0
+    setState((prev) => {
+      const existingIds = new Set(prev.events.map((e) => e.id))
+      const fresh = parsedList.filter((e) => !existingIds.has(e.id))
+      addedCount = fresh.length
+      if (fresh.length === 0) return prev
+      const nextEvents = [...prev.events, ...fresh]
+      const nextMandates = reconcileMandates(nextEvents, prev.mandates)
+      return {
+        events: nextEvents,
+        mandates: nextMandates,
+        isDemoMode: false,
+        lastSyncedAt: Date.now(),
+      }
+    })
+    if (toastLabel) showToast(toastLabel)
+    return addedCount
+  }, [showToast])
+
+  const syncAndroidBackgroundQueue = useCallback(async (): Promise<number> => {
+    const queued = await drainAndroidPendingAlerts()
+    if (queued.length === 0) return 0
+    return ingestRawInputs(queued, `Synced ${queued.length} AutoPay alert(s) from Android`)
+  }, [ingestRawInputs])
+
+  const handleCheckClipboard = useCallback(async (): Promise<void> => {
+    const candidate = await checkClipboardForAutoPaySms()
+    if (!candidate) {
+      showToast('No AutoPay SMS found in clipboard (OTPs are ignored)')
+      return
+    }
+    setClipboardCandidate(candidate)
+  }, [showToast])
 
   useEffect(() => {
     saveState(state)
   }, [state])
 
-  // Native Android bridge hook (Kotlin NotificationListenerService / SmsReceiver -> WebView)
+  // Cross-platform native setup: status bar, Android queue drain, iOS Shortcuts URL scheme
   useEffect(() => {
+    void initNativeChrome()
+
+    let cancelled = false
+    void drainAndroidPendingAlerts().then((queued) => {
+      if (!cancelled && queued.length > 0) {
+        ingestRawInputs(queued, `Synced ${queued.length} AutoPay alert(s) from Android`)
+      }
+    })
+
+    let cleanup = () => {}
+    void attachMobileListeners({
+      onDeepLinkSms: (input) => {
+        ingestRawInputs([input], 'Captured AutoPay SMS from Shortcut')
+        setView('overview')
+      },
+      onResume: () => {
+        void syncAndroidBackgroundQueue()
+      },
+    }).then((fn) => {
+      cleanup = fn
+    })
+
     window.mandateGuardIngest = (payload) => {
       if (!payload || typeof payload.body !== 'string') return
-      const parsed = parseSmsMessage({
-        sender: payload.sender || 'SMS',
-        body: payload.body,
-        timestamp: payload.timestamp || Date.now(),
-        source: 'paste',
-      })
-      setState((prev) => {
-        if (prev.events.some((e) => e.id === parsed.id)) return prev
-        const nextEvents = [...prev.events, parsed]
-        const nextMandates = reconcileMandates(nextEvents, prev.mandates)
-        return {
-          events: nextEvents,
-          mandates: nextMandates,
-          isDemoMode: false,
-          lastSyncedAt: Date.now(),
-        }
-      })
+      ingestRawInputs([
+        {
+          sender: payload.sender || 'SMS',
+          body: payload.body,
+          timestamp: payload.timestamp || Date.now(),
+          source: 'paste',
+        },
+      ])
     }
+
     return () => {
+      cancelled = true
+      cleanup()
       delete window.mandateGuardIngest
     }
-  }, [])
+  }, [ingestRawInputs, syncAndroidBackgroundQueue])
 
   function handleIngestEvents(newEvents: ParsedSmsEvent[]) {
     setState((prev) => {
@@ -274,6 +335,35 @@ export function App() {
         </header>
 
         <main className="content">
+          {clipboardCandidate && (
+            <div className="demo-banner" style={{ background: 'var(--emerald-bg)', borderColor: 'var(--emerald-border)', color: 'var(--emerald-700)' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <ClipboardPaste size={15} />
+                <strong>AutoPay SMS detected in clipboard:</strong>{' '}
+                <span>{clipboardCandidate.body.slice(0, 80)}{clipboardCandidate.body.length > 80 ? '…' : ''}</span>
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    ingestRawInputs([clipboardCandidate], 'Scanned copied AutoPay SMS locally')
+                    setClipboardCandidate(null)
+                  }}
+                >
+                  Scan &amp; Save
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setClipboardCandidate(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           {view === 'overview' && (
             <OverviewView
               mandates={state.mandates}
@@ -322,6 +412,8 @@ export function App() {
               }}
               onResetDemo={handleResetDemo}
               onClearAll={handleClearAll}
+              onSyncAndroid={syncAndroidBackgroundQueue}
+              onCheckClipboard={handleCheckClipboard}
               onToast={showToast}
             />
           )}

@@ -6,13 +6,13 @@ import {
   Download,
   RotateCcw,
   Trash2,
-  Smartphone,
   ShieldAlert,
   FileText,
 } from 'lucide-react'
 import { BANK_SIHUB_LIST, CANCEL_PLAYBOOKS } from '../data/cancelGuides'
 import { DISPUTE_REASONS, generateDisputeLetter, type DisputeReason } from '../utils/dispute'
 import type { Mandate } from '../types/mandate'
+import { MobileSetupPanel } from './MobileSetupPanel'
 
 interface CancelHubViewProps {
   mandates: Mandate[]
@@ -21,6 +21,8 @@ interface CancelHubViewProps {
   onExportCsv: () => void
   onResetDemo: () => void
   onClearAll: () => void
+  onSyncAndroid: () => Promise<number>
+  onCheckClipboard: () => Promise<void>
   onToast: (msg: string) => void
 }
 
@@ -31,6 +33,8 @@ export function CancelHubView({
   onExportCsv,
   onResetDemo,
   onClearAll,
+  onSyncAndroid,
+  onCheckClipboard,
   onToast,
 }: CancelHubViewProps) {
   const [userSelectedId, setUserSelectedId] = useState<string | null>(initialDisputeMandateId ?? null)
@@ -235,49 +239,35 @@ export function CancelHubView({
         )}
       </section>
 
-      {/* Android Native Companion & Local Data Management */}
-      <div className="two-col">
-        <section className="card stack">
-          <div>
-            <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Smartphone size={17} color="#059669" /> Android Auto-Read SMS Bridge
-            </h2>
-            <p className="card-subtitle">Included in this repo under <code>android-bridge/</code></p>
-          </div>
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-            Because Google Play restricts <code>READ_SMS</code> and iOS blocks SMS inbox access, MandateGuard ships two Kotlin reference bridges:
-          </p>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <li>
-              <strong>Play Store Mode:</strong> <code>MandateNotificationListener.kt</code> reads bank/UPI alerts locally without requesting <code>READ_SMS</code>.
-            </li>
-            <li>
-              <strong>Offline APK Mode:</strong> <code>SmsReceiver.kt</code> with <strong>zero INTERNET permission</strong> so SMS data physically cannot leave your device.
-            </li>
-          </ul>
-        </section>
+      {/* Android & iPhone Native Mobile Setup */}
+      <MobileSetupPanel
+        mandates={mandates}
+        onSyncAndroid={onSyncAndroid}
+        onCheckClipboard={onCheckClipboard}
+        onToast={onToast}
+      />
 
-        <section className="card stack">
-          <div>
-            <h2 className="card-title">Local Data &amp; Privacy Controls</h2>
-            <p className="card-subtitle">Everything lives exclusively in your browser&apos;s localStorage</p>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onExportJson}>
-              <Download size={14} /> Export JSON Backup
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onExportCsv}>
-              <Download size={14} /> Export CSV
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDemo}>
-              <RotateCcw size={14} /> Reload Demo Inbox
-            </button>
-            <button type="button" className="btn btn-danger btn-sm" onClick={onClearAll}>
-              <Trash2 size={14} /> Wipe All Local Data
-            </button>
-          </div>
-        </section>
-      </div>
+      {/* Local Data & Privacy Controls */}
+      <section className="card stack">
+        <div>
+          <h2 className="card-title">Local Data &amp; Privacy Controls</h2>
+          <p className="card-subtitle">Everything lives exclusively on your device (localStorage)</p>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onExportJson}>
+            <Download size={14} /> Export JSON Backup
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onExportCsv}>
+            <Download size={14} /> Export CSV
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onResetDemo}>
+            <RotateCcw size={14} /> Reload Demo Inbox
+          </button>
+          <button type="button" className="btn btn-danger btn-sm" onClick={onClearAll}>
+            <Trash2 size={14} /> Wipe All Local Data
+          </button>
+        </div>
+      </section>
     </div>
   )
 }

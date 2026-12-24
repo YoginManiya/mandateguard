@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react'
+import {
+  BellRing,
+  Check,
+  ClipboardPaste,
+  Copy,
+  RefreshCw,
+  Settings,
+  Smartphone,
+} from 'lucide-react'
+import type { Mandate } from '../types/mandate'
+import {
+  IOS_SHORTCUT_URL_TEMPLATE,
+  getAndroidNotificationAccess,
+  getPlatformInfo,
+  openAndroidNotificationSettings,
+  scheduleMandateReminders,
+} from '../utils/mobileBridge'
+
+interface MobileSetupPanelProps {
+  mandates: Mandate[]
+  onSyncAndroid: () => Promise<number>
+  onCheckClipboard: () => Promise<void>
+  onToast: (msg: string) => void
+}
+
+export function MobileSetupPanel({
+  mandates,
+  onSyncAndroid,
+  onCheckClipboard,
+  onToast,
+}: MobileSetupPanelProps) {
+  const { platform, isNative } = getPlatformInfo()
+  const [androidEnabled, setAndroidEnabled] = useState(false)
+  const [copiedShortcut, setCopiedShortcut] = useState(false)
+  const [reminderStatus, setReminderStatus] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (platform === 'android' && isNative) {
+      void getAndroidNotificationAccess().then(setAndroidEnabled)
+    }
+  }, [platform, isNative])
+
+  async function handleCopyShortcut() {
+    try {
+      await navigator.clipboard.writeText(IOS_SHORTCUT_URL_TEMPLATE)
+      setCopiedShortcut(true)
+      onToast('iPhone Shortcut URL template copied')
+      setTimeout(() => setCopiedShortcut(false), 1800)
+    } catch {
+      onToast('Select and copy the URL template manually')
+    }
+  }
+
+  async function handleEnableReminders() {
+    const res = await scheduleMandateReminders(mandates)
+    setReminderStatus(res.message)
+    onToast(res.message)
+  }
+
+  return (
+    <section className="stack-lg">
+      <div className="two-col">
+        {/* Android Native Setup */}
+        <section className="card stack">
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <div>
+              <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Smartphone size={17} color="#059669" /> Android Auto-Read (Real APK)
+              </h2>
+              <p className="card-subtitle">
+                Capacitor Android project in <code>android/</code> — Play Store compliant
+              </p>
+            </div>
+            {platform === 'android' && isNative ? (
+              <span className={`badge ${androidEnabled ? 'badge-safe' : 'badge-warn'}`}>
+                {androidEnabled ? 'Enabled' : 'Permission Needed'}
+              </span>
+            ) : (
+              <span className="badge badge-info">Ready to Build</span>
+            )}
+          </div>
+
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+            Reads bank, UPI &amp; SMS alerts automatically in the background using{' '}
+            <code>MandateNotificationListener.java</code> + on-device <code>PrivacyFilter.java</code>. OTPs are dropped in memory — zero cloud uploads.
+          </p>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {platform === 'android' && isNative ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={async () => {
+                    await openAndroidNotificationSettings()
+                    onToast('Enable "MandateGuard AutoPay Alert Reader" then return')
+                  }}
+                >
+                  <Settings size={14} /> {androidEnabled ? 'Notification Settings' : 'Enable Auto-Read'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={async () => {
+                    const count = await onSyncAndroid()
+                    onToast(count > 0 ? `Imported ${count} new AutoPay alert(s)` : 'No new queued alerts')
+                    setAndroidEnabled(await getAndroidNotificationAccess())
+                  }}
+                >
+                  <RefreshCw size={14} /> Sync Now
+                </button>
+              </>
+            ) : (
+              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                Build APK anytime via <code>./gradlew assembleDebug</code> or download from GitHub Actions!
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* iPhone (iOS) Native Setup */}
+        <section className="card stack">
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <div>
+              <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Smartphone size={17} color="#2563EB" /> iPhone (iOS) SMS Automation
+              </h2>
+              <p className="card-subtitle">
+                Capacitor Xcode project in <code>ios/</code> — uses <code>mandateguard://</code>
+              </p>
+            </div>
+            <span className="badge badge-info">Apple-Approved</span>
+          </div>
+
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-secondary)' }}>
+            Apple blocks third-party apps from reading the SMS inbox directly. Set up a 1-time <strong>iPhone Shortcuts Automation</strong> (60 sec) to auto-forward AutoPay texts locally into MandateGuard:
+          </p>
+
+          <ol className="steps-list" style={{ fontSize: 12.5 }}>
+            <li>Open the built-in <strong>Shortcuts</strong> app → <strong>Automation</strong> → <strong>+</strong> → <strong>Message</strong>.</li>
+            <li>Set <em>Message Contains</em> to <code>AutoPay</code> (repeat for <code>Pre-Debit</code> or <code>mandate</code>).</li>
+            <li>Select <strong>Run Immediately</strong> → add action <strong>URL Encode</strong> (Shortcut Input).</li>
+            <li>Add action <strong>Open URLs</strong> with the link below:</li>
+          </ol>
+
+          <div
+            className="mono"
+            style={{
+              fontSize: 11.5,
+              background: 'var(--bg-surface-alt)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '8px 10px',
+              wordBreak: 'break-all',
+            }}
+          >
+            {IOS_SHORTCUT_URL_TEMPLATE}
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyShortcut}>
+              {copiedShortcut ? <Check size={14} /> : <Copy size={14} />}
+              {copiedShortcut ? 'Copied URL!' : 'Copy Shortcut URL'}
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* Shared Native Features: Reminders + Clipboard */}
+      <section className="card">
+        <div className="card-header" style={{ marginBottom: 10 }}>
+          <div>
+            <h2 className="card-title">Works on Both Android &amp; iPhone</h2>
+            <p className="card-subtitle">
+              Native 24-hour renewal reminders and 1-tap clipboard SMS scanning
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleEnableReminders}>
+              <BellRing size={14} /> Enable 24h Reminders
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onCheckClipboard}>
+              <ClipboardPaste size={14} /> Check Clipboard SMS
+            </button>
+          </div>
+        </div>
+        {reminderStatus && (
+          <div
+            style={{
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: 'var(--emerald-700)',
+              background: 'var(--emerald-bg)',
+              border: '1px solid var(--emerald-border)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '8px 12px',
+            }}
+          >
+            {reminderStatus}
+          </div>
+        )}
+      </section>
+    </section>
+  )
+}
