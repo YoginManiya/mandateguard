@@ -143,6 +143,7 @@ export const DEFAULT_RULE_PACK: RulePack = {
       { pattern: 'opt[\\s-]?out|modify\\s+or\\s+cancel\\s+before', weight: 3 },
       { pattern: 'non[\\s-]?peak|before\\s*10[:.]?00\\s*am|after\\s*9[:.]?30\\s*pm', weight: 2 },
       { pattern: '\\b(?:tomorrow|next\\s+24\\s*h|within\\s+24\\s*h)\\b', weight: 2 },
+      { pattern: '\\brecurring\\s+[a-z0-9]', weight: 4 },
     ],
     mandate_revoked: [
       { pattern: '\\b(?:revoked|cancelled|canceled|deleted|terminated|deactivated|stopped|removed)\\b', weight: 6 },

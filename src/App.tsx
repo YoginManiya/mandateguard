@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  LayoutDashboard,
+  Home,
   Layers,
-  CalendarDays,
   ScanText,
-  LifeBuoy,
+  Smartphone,
   ShieldCheck,
   Plus,
+  Settings,
   Lock,
   ClipboardPaste,
+  X,
 } from 'lucide-react'
 import { AddManualModal } from './components/AddManualModal'
 import { CancelHubView } from './components/CancelHubView'
-import { CalendarView } from './components/CalendarView'
 import { MandateDrawer } from './components/MandateDrawer'
 import { MandatesView } from './components/MandatesView'
 import { OnboardingModal } from './components/OnboardingModal'
 import { OverviewView } from './components/OverviewView'
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal'
 import { ScannerView } from './components/ScannerView'
-import { computeShieldStats, reconcileMandates } from './parser/reconciler'
+import { SettingsModal } from './components/SettingsModal'
+import { reconcileMandates } from './parser/reconciler'
 import { parseSmsMessage } from './parser/smsParser'
 import type { AppView, Mandate, ParsedSmsEvent, RawSmsInput } from './types/mandate'
 import {
@@ -37,6 +38,13 @@ import {
   saveState,
   type PersistedState,
 } from './utils/storage'
+import {
+  claimColdStartSplash,
+  clearUiState,
+  loadUiState,
+  saveUiState,
+  type PersistedUiState,
+} from './utils/uiState'
 
 const ONBOARDING_KEY = 'mandateguard_onboarded_v1'
 
@@ -46,34 +54,17 @@ declare global {
   }
 }
 
-const VIEW_META: Record<AppView, { title: string; subtitle: string }> = {
-  overview: {
-    title: 'AutoPay Radar',
-    subtitle: '24-hour RBI pre-debit alerts, trials, price hikes & silent drain',
-  },
-  mandates: {
-    title: 'Mandate Vault',
-    subtitle: 'Every active UPI AutoPay, Card SI, eNACH & manual subscription',
-  },
-  calendar: {
-    title: 'Renewal Calendar',
-    subtitle: 'Upcoming debits & RBI non-peak execution windows',
-  },
-  scanner: {
-    title: 'SMS Scanner',
-    subtitle: '100% on-device parser with automatic OTP & promo blocking',
-  },
-  'cancel-hub': {
-    title: 'MyUPI Hub',
-    subtitle: 'Official MyUPI 20-app launcher, SIHUB portals, importer & dispute letters',
-  },
+const VIEW_TITLE: Record<AppView, string> = {
+  overview: 'Home',
+  mandates: 'Subs',
+  calendar: 'Subs',
+  'cancel-hub': 'MyUPI',
+  scanner: 'Scan',
 }
 
 export function App() {
   const [state, setState] = useState<PersistedState>(() => loadState())
-  const [view, setView] = useState<AppView>('overview')
-  const [selectedMandateId, setSelectedMandateId] = useState<string | null>(null)
-  const [showAddModal, setShowAddModal] = useState(false)
+  const [ui, setUi] = useState<PersistedUiState>(() => loadUiState())
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try {
       return localStorage.getItem(ONBOARDING_KEY) !== '1'
@@ -82,51 +73,121 @@ export function App() {
     }
   })
   const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false)
-  const [disputeMandateId, setDisputeMandateId] = useState<string | null>(null)
   const [clipboardCandidate, setClipboardCandidate] = useState<RawSmsInput | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+
+  // Branded splash overlay plays ONCE per cold start only (skipped on resume)
+  const [splashStage, setSplashStage] = useState<'visible' | 'fading' | 'hidden'>(() =>
+    claimColdStartSplash() ? 'visible' : 'hidden'
+  )
+
   const toastTimerRef = useRef<number | null>(null)
   const stateRef = useRef<PersistedState>(state)
+  const uiRef = useRef<PersistedUiState>(ui)
+  const restoredScrollRef = useRef(false)
 
   useEffect(() => {
     stateRef.current = state
     saveState(state)
   }, [state])
 
+  useEffect(() => {
+    uiRef.current = ui
+    saveUiState(ui)
+  }, [ui])
+
+  // Cold-start splash reveal animation (~650ms hold + ~280ms fade)
+  useEffect(() => {
+    if (splashStage !== 'visible') return
+    const fadeTimer = window.setTimeout(() => setSplashStage('fading'), 650)
+    const hideTimer = window.setTimeout(() => setSplashStage('hidden'), 950)
+    return () => {
+      window.clearTimeout(fadeTimer)
+      window.clearTimeout(hideTimer)
+    }
+  }, [splashStage])
+
+  // Restore scroll position once after cold restart
+  useEffect(() => {
+    if (restoredScrollRef.current) return
+    restoredScrollRef.current = true
+    const y = uiRef.current.scrollY
+    if (y > 0) {
+      window.requestAnimationFrame(() => window.scrollTo(0, y))
+    }
+  }, [])
+
+  // Save exact scroll & UI state on backgrounding / tab switch / app switch
+  useEffect(() => {
+    let scrollSaveTimer: number | null = null
+    const flushScroll = () => {
+      const next: PersistedUiState = { ...uiRef.current, scrollY: Math.round(window.scrollY || 0) }
+      uiRef.current = next
+      saveUiState(next)
+    }
+    const onScroll = () => {
+      if (scrollSaveTimer !== null) window.clearTimeout(scrollSaveTimer)
+      scrollSaveTimer = window.setTimeout(flushScroll, 180)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushScroll()
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('pagehide', flushScroll)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      if (scrollSaveTimer !== null) window.clearTimeout(scrollSaveTimer)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('pagehide', flushScroll)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  const updateUi = useCallback((patch: Partial<PersistedUiState>) => {
+    setUi((prev) => ({ ...prev, ...patch }))
+  }, [])
+
+  const navigate = useCallback((nextView: AppView) => {
+    if (nextView === 'calendar') {
+      setUi((prev) => ({ ...prev, view: 'mandates', subsMode: 'calendar', scrollY: 0 }))
+    } else {
+      setUi((prev) => ({ ...prev, view: nextView, scrollY: 0 }))
+    }
+    window.scrollTo(0, 0)
+  }, [])
+
   const backStateRef = useRef({
-    selectedMandateId,
-    showAddModal,
+    selectedMandateId: ui.selectedMandateId,
+    showAddModal: ui.showAddModal,
+    showSettings: ui.showSettings,
     showOnboarding,
     showPrivacyPolicy,
-    view,
+    view: ui.view,
   })
   useEffect(() => {
     backStateRef.current = {
-      selectedMandateId,
-      showAddModal,
+      selectedMandateId: ui.selectedMandateId,
+      showAddModal: ui.showAddModal,
+      showSettings: ui.showSettings,
       showOnboarding,
       showPrivacyPolicy,
-      view,
+      view: ui.view,
     }
-  }, [selectedMandateId, showAddModal, showOnboarding, showPrivacyPolicy, view])
+  }, [ui.selectedMandateId, ui.showAddModal, ui.showSettings, showOnboarding, showPrivacyPolicy, ui.view])
 
-  const shieldStats = useMemo(() => computeShieldStats(state.events), [state.events])
   const selectedMandate = useMemo(
-    () => state.mandates.find((m) => m.id === selectedMandateId) || null,
-    [state.mandates, selectedMandateId]
+    () => state.mandates.find((m) => m.id === ui.selectedMandateId) || null,
+    [state.mandates, ui.selectedMandateId]
   )
 
   const urgentCount = useMemo(
     () =>
       state.mandates.filter(
         (m) =>
-          (m.status === 'active' || m.status === 'trial') &&
-          m.riskFlags.includes('pdn_24h_urgent')
+          m.riskFlags.includes('zombie_charge') ||
+          ((m.status === 'active' || m.status === 'trial') &&
+            m.riskFlags.includes('pdn_24h_urgent'))
       ).length,
-    [state.mandates]
-  )
-  const zombieCount = useMemo(
-    () => state.mandates.filter((m) => m.riskFlags.includes('zombie_charge')).length,
     [state.mandates]
   )
 
@@ -147,7 +208,7 @@ export function App() {
       const existingIds = new Set(prev.events.map((e) => e.id))
       const fresh = parsedList.filter((e) => !existingIds.has(e.id))
       if (fresh.length === 0) {
-        if (toastLabel) showToast('Already saved — 0 duplicates added')
+        if (toastLabel) showToast('Already saved')
         return 0
       }
       const nextEvents = [...prev.events, ...fresh]
@@ -168,34 +229,34 @@ export function App() {
   const syncAndroidBackgroundQueue = useCallback(async (): Promise<number> => {
     const queued = await drainAndroidPendingAlerts()
     if (queued.length === 0) return 0
-    return ingestRawInputs(queued, `Synced ${queued.length} AutoPay alert(s) from Android`)
+    return ingestRawInputs(queued, `Synced ${queued.length} alert(s)`)
   }, [ingestRawInputs])
 
   const handleCheckClipboard = useCallback(async (): Promise<void> => {
     const candidate = await checkClipboardForAutoPaySms()
     if (!candidate) {
-      showToast('No AutoPay SMS found in clipboard (OTPs are ignored)')
+      showToast('No AutoPay alert in clipboard')
       return
     }
     setClipboardCandidate(candidate)
   }, [showToast])
 
-  // Cross-platform native setup: status bar, Android queue drain, back button, iOS Shortcuts URL scheme
+  // Native lifecycle: status bar, background alert sync, hardware back button, deep links
   useEffect(() => {
     void initNativeChrome()
 
     let cancelled = false
     void drainAndroidPendingAlerts().then((queued) => {
       if (!cancelled && queued.length > 0) {
-        ingestRawInputs(queued, `Synced ${queued.length} AutoPay alert(s) from Android`)
+        ingestRawInputs(queued, `Synced ${queued.length} alert(s)`)
       }
     })
 
     let cleanup = () => {}
     void attachMobileListeners({
       onDeepLinkSms: (input) => {
-        ingestRawInputs([input], 'Captured AutoPay SMS from Shortcut')
-        setView('overview')
+        ingestRawInputs([input], 'Saved alert from Shortcut')
+        navigate('overview')
       },
       onResume: () => {
         void syncAndroidBackgroundQueue()
@@ -210,16 +271,20 @@ export function App() {
           setShowOnboarding(false)
           return true
         }
+        if (cur.showSettings) {
+          updateUi({ showSettings: false })
+          return true
+        }
         if (cur.showAddModal) {
-          setShowAddModal(false)
+          updateUi({ showAddModal: false })
           return true
         }
         if (cur.selectedMandateId) {
-          setSelectedMandateId(null)
+          updateUi({ selectedMandateId: null })
           return true
         }
         if (cur.view !== 'overview') {
-          setView('overview')
+          navigate('overview')
           return true
         }
         return false
@@ -245,14 +310,14 @@ export function App() {
       cleanup()
       delete window.mandateGuardIngest
     }
-  }, [ingestRawInputs, syncAndroidBackgroundQueue])
+  }, [ingestRawInputs, navigate, syncAndroidBackgroundQueue, updateUi])
 
   function handleIngestEvents(newEvents: ParsedSmsEvent[]) {
     const prev = stateRef.current
     const existingIds = new Set(prev.events.map((e) => e.id))
     const fresh = newEvents.filter((e) => !existingIds.has(e.id))
     if (fresh.length === 0) {
-      showToast('Already saved — 0 duplicates added')
+      showToast('Already saved')
       return
     }
     const mergedEvents = [...prev.events, ...fresh]
@@ -264,7 +329,7 @@ export function App() {
     }
     stateRef.current = nextState
     setState(nextState)
-    showToast(`Saved ${fresh.length} new alert(s) locally`)
+    showToast(`Saved ${fresh.length} alert(s)`)
   }
 
   function handleReparseEvents() {
@@ -286,7 +351,7 @@ export function App() {
         lastSyncedAt: Date.now(),
       }
     })
-    showToast('Re-scanned saved alerts with learned format')
+    showToast('Updated saved alerts')
   }
 
   function handleUpdateMandate(id: string, patch: Partial<Mandate>) {
@@ -295,7 +360,7 @@ export function App() {
       mandates: prev.mandates.map((m) => (m.id === id ? { ...m, ...patch } : m)),
       lastSyncedAt: Date.now(),
     }))
-    showToast('Mandate updated')
+    showToast('Updated')
   }
 
   function handleDeleteMandate(id: string) {
@@ -304,7 +369,6 @@ export function App() {
       const removeEventIds = new Set(target?.eventIds ?? [])
       return {
         ...prev,
-        // Strip linked events so deleted mandates never resurrect on next SMS scan
         events:
           removeEventIds.size > 0
             ? prev.events.filter((e) => !removeEventIds.has(e.id))
@@ -313,8 +377,8 @@ export function App() {
         lastSyncedAt: Date.now(),
       }
     })
-    setSelectedMandateId(null)
-    showToast('Mandate removed permanently')
+    updateUi({ selectedMandateId: null })
+    showToast('Removed')
   }
 
   function handleAddManual(mandate: Mandate) {
@@ -342,7 +406,7 @@ export function App() {
         )
     )
     if (fresh.length === 0) {
-      showToast('All listed mandates already exist')
+      showToast('Already saved')
       return
     }
     const nextState: PersistedState = {
@@ -353,66 +417,90 @@ export function App() {
     }
     stateRef.current = nextState
     setState(nextState)
-    showToast(`Imported ${fresh.length} mandate(s) from portal list`)
+    showToast(`Imported ${fresh.length} AutoPay(s)`)
   }
 
   function handleClearDemo() {
     const next: PersistedState = { events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() }
     stateRef.current = next
     setState(next)
-    showToast('Demo inbox cleared — ready for your real mandates')
+    updateUi({ selectedMandateId: null })
+    showToast('Demo cleared')
   }
 
   function handleResetDemo() {
     const demo = createInitialDemoState()
     stateRef.current = demo
     setState(demo)
-    setSelectedMandateId(null)
-    showToast('Demo inbox reloaded')
+    updateUi({ selectedMandateId: null })
+    showToast('Demo loaded')
   }
 
   function handleClearAll() {
     clearAllStorage()
+    clearUiState()
     const next: PersistedState = { events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() }
     stateRef.current = next
     setState(next)
-    setSelectedMandateId(null)
-    showToast('All local data wiped')
+    updateUi({
+      view: 'overview',
+      selectedMandateId: null,
+      showSettings: false,
+      subsSearch: '',
+      myUpiSearch: '',
+      lastLaunchedApp: null,
+      scannerText: '',
+      scrollY: 0,
+    })
+    showToast('All data cleared')
   }
 
   const navItems: Array<{
     id: AppView
     label: string
-    icon: typeof LayoutDashboard
+    icon: typeof Home
     badge?: number
-    danger?: boolean
   }> = [
     {
       id: 'overview',
-      label: 'Overview',
-      icon: LayoutDashboard,
-      badge: urgentCount + zombieCount || undefined,
-      danger: zombieCount > 0,
+      label: 'Home',
+      icon: Home,
+      badge: urgentCount || undefined,
     },
-    { id: 'mandates', label: 'Mandates', icon: Layers },
-    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'scanner', label: 'SMS Scan', icon: ScanText },
-    { id: 'cancel-hub', label: 'MyUPI Hub', icon: LifeBuoy },
+    { id: 'mandates', label: 'Subs', icon: Layers },
+    { id: 'cancel-hub', label: 'MyUPI', icon: Smartphone },
+    { id: 'scanner', label: 'Scan', icon: ScanText },
   ]
 
-  const meta = VIEW_META[view]
+  const activeNavView: AppView = ui.view === 'calendar' ? 'mandates' : ui.view
 
   return (
     <div className="app-shell">
+      {/* Branded Cold-Start Splash Screen */}
+      {splashStage !== 'hidden' && (
+        <div
+          className={`splash-overlay ${splashStage === 'fading' ? 'fading' : ''}`}
+          aria-hidden="true"
+        >
+          <div className="splash-content">
+            <div className="splash-emblem">
+              <ShieldCheck size={42} strokeWidth={2.3} />
+            </div>
+            <div className="splash-wordmark">MandateGuard</div>
+            <div className="splash-tagline">Local AutoPay Guard</div>
+          </div>
+        </div>
+      )}
+
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            <ShieldCheck size={20} strokeWidth={2.5} />
+            <ShieldCheck size={20} strokeWidth={2.4} />
           </div>
           <div>
             <div className="brand-name">MandateGuard</div>
-            <div className="brand-sub">Local AutoPay Guard</div>
+            <div className="brand-sub">AutoPay Guard</div>
           </div>
         </div>
 
@@ -423,26 +511,32 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                className={`nav-btn ${view === item.id ? 'active' : ''}`}
-                onClick={() => setView(item.id)}
+                className={`nav-btn ${activeNavView === item.id ? 'active' : ''}`}
+                onClick={() => navigate(item.id)}
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-                {item.badge !== undefined && (
-                  <span className={`nav-badge ${item.danger ? 'danger' : ''}`}>{item.badge}</span>
-                )}
+                {item.badge !== undefined && <span className="nav-badge">{item.badge}</span>}
               </button>
             )
           })}
         </nav>
 
+        <button
+          type="button"
+          className="nav-btn"
+          style={{ marginBottom: 8 }}
+          onClick={() => updateUi({ showSettings: true, settingsSection: 'general' })}
+        >
+          <Settings size={18} />
+          <span>Settings</span>
+        </button>
+
         <div className="privacy-pill-card">
           <div className="privacy-pill-head">
-            <Lock size={13} /> Zero-Cloud Privacy
+            <Lock size={13} /> On-device only
           </div>
-          <p>
-            SMS parsing runs 100% locally in memory. No login, no ads, no loan upsells. OTPs are dropped immediately.
-          </p>
+          <p>Zero cloud · OTPs ignored</p>
         </div>
       </aside>
 
@@ -451,132 +545,112 @@ export function App() {
         <header className="topbar">
           <div className="topbar-title-group">
             <div className="mobile-brand">
-              <div className="brand-mark" style={{ width: 26, height: 26, borderRadius: 7 }}>
-                <ShieldCheck size={15} />
+              <div className="brand-mark" style={{ width: 28, height: 28, borderRadius: 8 }}>
+                <ShieldCheck size={16} strokeWidth={2.4} />
               </div>
               <span>MandateGuard</span>
             </div>
-            <h1>{meta.title}</h1>
-            <div className="topbar-sub">{meta.subtitle}</div>
+            <h1 className="desktop-page-title">{VIEW_TITLE[activeNavView]}</h1>
           </div>
           <div className="topbar-actions">
             <button
               type="button"
-              className="btn btn-secondary btn-sm hide-sm"
-              onClick={() => setView('scanner')}
+              className="btn btn-ghost btn-icon"
+              aria-label="Settings"
+              onClick={() => updateUi({ showSettings: true, settingsSection: 'general' })}
             >
-              <ScanText size={14} /> Scan SMS
+              <Settings size={19} />
             </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => setShowAddModal(true)}
+              onClick={() => updateUi({ showAddModal: true })}
             >
-              <Plus size={14} /> Add
+              <Plus size={15} /> Add
             </button>
           </div>
         </header>
 
         <main className="content">
           {clipboardCandidate && (
-            <div
-              className="demo-banner"
-              style={{
-                background: 'var(--emerald-bg)',
-                borderColor: 'var(--emerald-border)',
-                color: 'var(--emerald-700)',
-              }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <div className="return-strip" style={{ marginBottom: 14 }} role="status">
+              <button
+                type="button"
+                className="return-strip-main"
+                onClick={() => {
+                  ingestRawInputs([clipboardCandidate], 'Saved copied alert')
+                  setClipboardCandidate(null)
+                }}
+              >
                 <ClipboardPaste size={15} />
-                <strong>AutoPay SMS detected in clipboard:</strong>{' '}
-                <span>
-                  {clipboardCandidate.body.slice(0, 80)}
-                  {clipboardCandidate.body.length > 80 ? '…' : ''}
-                </span>
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    ingestRawInputs([clipboardCandidate], 'Scanned copied AutoPay SMS locally')
-                    setClipboardCandidate(null)
-                  }}
-                >
-                  Scan &amp; Save
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setClipboardCandidate(null)}
-                >
-                  Dismiss
-                </button>
-              </div>
+                <span>AutoPay SMS in clipboard · Save now</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                style={{ width: 28, height: 28, padding: 0 }}
+                aria-label="Dismiss clipboard alert"
+                onClick={() => setClipboardCandidate(null)}
+              >
+                <X size={14} />
+              </button>
             </div>
           )}
 
-          {view === 'overview' && (
+          {activeNavView === 'overview' && (
             <OverviewView
               mandates={state.mandates}
-              shieldStats={shieldStats}
               isDemoMode={state.isDemoMode}
-              onSelectMandate={(m) => setSelectedMandateId(m.id)}
-              onNavigate={setView}
+              onSelectMandate={(m) => updateUi({ selectedMandateId: m.id })}
+              onNavigate={navigate}
+              onOpenAddModal={() => updateUi({ showAddModal: true })}
               onClearDemo={handleClearDemo}
             />
           )}
 
-          {view === 'mandates' && (
+          {activeNavView === 'mandates' && (
             <MandatesView
               mandates={state.mandates}
-              onSelectMandate={(m) => setSelectedMandateId(m.id)}
-              onOpenAddModal={() => setShowAddModal(true)}
+              tab={ui.subsTab}
+              search={ui.subsSearch}
+              mode={ui.subsMode}
+              onTabChange={(subsTab) => updateUi({ subsTab })}
+              onSearchChange={(subsSearch) => updateUi({ subsSearch })}
+              onModeChange={(subsMode) => updateUi({ subsMode })}
+              onSelectMandate={(m) => updateUi({ selectedMandateId: m.id })}
+              onOpenAddModal={() => updateUi({ showAddModal: true })}
             />
           )}
 
-          {view === 'calendar' && (
-            <CalendarView
-              mandates={state.mandates}
-              onSelectMandate={(m) => setSelectedMandateId(m.id)}
+          {activeNavView === 'cancel-hub' && (
+            <CancelHubView
+              filter={ui.myUpiFilter}
+              search={ui.myUpiSearch}
+              lastLaunchedApp={ui.lastLaunchedApp}
+              onFilterChange={(myUpiFilter) => updateUi({ myUpiFilter })}
+              onSearchChange={(myUpiSearch) => updateUi({ myUpiSearch })}
+              onAppLaunched={(name) => updateUi({ lastLaunchedApp: { name, at: Date.now() } })}
+              onDismissLastLaunched={() => updateUi({ lastLaunchedApp: null })}
+              onImportMandates={handleImportMandates}
+              onToast={showToast}
             />
           )}
 
-          {view === 'scanner' && (
+          {activeNavView === 'scanner' && (
             <ScannerView
               events={state.events}
-              shieldStats={shieldStats}
+              senderInput={ui.scannerSender}
+              rawText={ui.scannerText}
+              onSenderChange={(scannerSender) => updateUi({ scannerSender })}
+              onRawTextChange={(scannerText) => updateUi({ scannerText })}
               onIngestEvents={handleIngestEvents}
               onReparseEvents={handleReparseEvents}
-            />
-          )}
-
-          {view === 'cancel-hub' && (
-            <CancelHubView
-              mandates={state.mandates}
-              initialDisputeMandateId={disputeMandateId}
-              onExportJson={() => {
-                exportAsJson(state)
-                showToast('JSON backup exported')
-              }}
-              onExportCsv={() => {
-                exportMandatesAsCsv(state.mandates)
-                showToast('CSV exported')
-              }}
-              onResetDemo={handleResetDemo}
-              onClearAll={handleClearAll}
-              onSyncAndroid={syncAndroidBackgroundQueue}
-              onCheckClipboard={handleCheckClipboard}
-              onImportMandates={handleImportMandates}
-              onOpenWizard={() => setShowOnboarding(true)}
-              onToast={showToast}
             />
           )}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Clean 4-Tab Mobile Bottom Navigation */}
       <nav className="bottom-nav" aria-label="Mobile navigation">
         {navItems.map((item) => {
           const Icon = item.icon
@@ -584,10 +658,10 @@ export function App() {
             <button
               key={item.id}
               type="button"
-              className={`bnav-btn ${view === item.id ? 'active' : ''}`}
-              onClick={() => setView(item.id)}
+              className={`bnav-btn ${activeNavView === item.id ? 'active' : ''}`}
+              onClick={() => navigate(item.id)}
             >
-              <Icon size={19} />
+              <Icon size={20} />
               <span>{item.label}</span>
               {item.badge !== undefined && <span className="bnav-dot" aria-hidden="true" />}
             </button>
@@ -595,31 +669,62 @@ export function App() {
         })}
       </nav>
 
-      {/* Detail Slide-over Drawer */}
+      {/* Mandate Detail Drawer */}
       {selectedMandate && (
         <MandateDrawer
           mandate={selectedMandate}
           events={state.events}
-          onClose={() => setSelectedMandateId(null)}
+          onClose={() => updateUi({ selectedMandateId: null })}
           onUpdate={handleUpdateMandate}
           onDelete={handleDeleteMandate}
           onOpenDispute={(m) => {
-            setDisputeMandateId(m.id)
-            setSelectedMandateId(null)
-            setView('cancel-hub')
-            window.setTimeout(() => {
-              document.getElementById('dispute-generator')?.scrollIntoView({ behavior: 'smooth' })
-            }, 80)
+            updateUi({
+              selectedMandateId: null,
+              showSettings: true,
+              settingsSection: 'dispute',
+              disputeMandateId: m.id,
+            })
           }}
         />
       )}
 
       {/* Add Manual Subscription Modal */}
-      {showAddModal && (
-        <AddManualModal onClose={() => setShowAddModal(false)} onAdd={handleAddManual} />
+      {ui.showAddModal && (
+        <AddManualModal
+          onClose={() => updateUi({ showAddModal: false })}
+          onAdd={handleAddManual}
+        />
       )}
 
-      {/* First-Launch Onboarding & Permission Setup Wizard */}
+      {/* Settings Modal (Alerts, Dispute Letter, Backup, Rule Pack, Reset) */}
+      {ui.showSettings && (
+        <SettingsModal
+          mandates={state.mandates}
+          isDemoMode={state.isDemoMode}
+          initialSection={ui.settingsSection}
+          initialDisputeMandateId={ui.disputeMandateId}
+          onSectionChange={(settingsSection) => updateUi({ settingsSection })}
+          onClose={() => updateUi({ showSettings: false })}
+          onSyncAndroid={syncAndroidBackgroundQueue}
+          onCheckClipboard={handleCheckClipboard}
+          onExportJson={() => {
+            exportAsJson(state)
+            showToast('JSON exported')
+          }}
+          onExportCsv={() => {
+            exportMandatesAsCsv(state.mandates)
+            showToast('CSV exported')
+          }}
+          onClearDemo={handleClearDemo}
+          onResetDemo={handleResetDemo}
+          onClearAll={handleClearAll}
+          onOpenWizard={() => setShowOnboarding(true)}
+          onOpenPrivacyPolicy={() => setShowPrivacyPolicy(true)}
+          onToast={showToast}
+        />
+      )}
+
+      {/* Simplified First-Launch Welcome Modal */}
       {showOnboarding && (
         <OnboardingModal
           mandates={state.mandates}
@@ -641,9 +746,9 @@ export function App() {
               }
               stateRef.current = next
               setState(next)
-              showToast('Started fresh — ready for your real AutoPay alerts')
+              showToast('Started fresh')
             }
-            if (navigateTo) setView(navigateTo)
+            if (navigateTo) navigate(navigateTo)
           }}
         />
       )}

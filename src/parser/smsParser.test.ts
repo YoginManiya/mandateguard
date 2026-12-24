@@ -175,11 +175,14 @@ describe('Universal Format-Resilient Parser — Bank Format Drift Stress Tests',
       body: 'HDFC: ₹799 recurring Netflix 28Dec. Avl Bal ₹85,420.50. A/c XX4821',
       timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
     })
+    expect(res.eventType).toBe('pre_debit')
     expect(res.merchantKey).toBe('netflix')
     expect(res.amount).toBe(799)
     expect(res.amount).not.toBe(85420.5)
     expect(res.dueDate).toBe('2026-12-28')
     expect(res.maskedAccount).toBe('••4821')
+    expect(res.confidence).toBeGreaterThanOrEqual(0.7)
+    expect(res.needsReview).toBe(false)
   })
 
   it('parses Hinglish AutoPay alerts without English trigger phrases', () => {
