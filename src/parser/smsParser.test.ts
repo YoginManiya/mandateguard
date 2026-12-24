@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import { buildSampleSmsInbox } from '../data/sampleSms'
+import { computeShieldStats, reconcileMandates } from './reconciler'
+import { parseAndroidBackupXml, parseRawBatch, parseSmsMessage } from './smsParser'
+
+describe('smsParser — Privacy Shield', () => {
+  it('blocks OTP messages immediately and never stores raw OTP digits', () => {
+    const res = parseSmsMessage({
+      sender: 'AD-HDFCBK',
+      body: '482910 is your OTP for login to HDFC NetBanking. DO NOT SHARE this one time password.',
+      timestamp: Date.now(),
+    })
+    expect(res.eventType).toBe('ignored_otp')
+    expect(res.redactedBody).not.toContain('482910')
+    expect(res.amount).toBeNull()
+  })
+
+  it('blocks promotional personal loan spam without mandate signal', () => {
+    const res = parseSmsMessage({
+      sender: 'CP-LOANIN',
+      body: 'Congratulations! Pre-approved instant personal loan upto Rs.5,00,000 at zero processing fee. Apply now!',
+      timestamp: Date.now(),
+    })
+    expect(res.eventType).toBe('ignored_promo')
+  })
+
+  it('masks long account numbers while preserving last 4 digits and UPI VPA handles', () => {
+    const res = parseSmsMessage({
+      sender: 'AD-HDFCBK',
+      body: 'Pre-Debit Notification: Rs.499.00 towards Spotify will be debited from account 50100123456789 via spot@okhdfcbank. Contact help@company.com.',
+      timestamp: Date.now(),
+    })
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.redactedBody).toContain('••••6789')
+    expect(res.redactedBody).not.toContain('50100123456789')
+    expect(res.redactedBody).toContain('[email-redacted]')
+    expect(res.redactedBody).toContain('spot@okhdfcbank')
+    expect(res.privacyRedactions).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('smsParser — Indian Bank & UPI AutoPay Extraction', () => {
+  it('parses RBI 24h Pre-Debit Notification with non-peak execution window', () => {
+    const now = new Date('2026-12-24T08:00:00Z').getTime()
+    const res = parseSmsMessage({
+      sender: 'VM-SBIINB',
+      body: 'Dear UPI User, Pre-Debit Notification: UPI AutoPay for ZEE5 yearly debit of Rs.1199.00 is scheduled on 25-Dec-2026 between 1:00 PM to 5:00 PM from A/c *9034 via PhonePe. Ref: zee5.rzp@ybl',
+      timestamp: now,
+    })
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.issuer).toBe('State Bank of India')
+    expect(res.merchantKey).toBe('zee5')
+    expect(res.amount).toBe(1199)
+    expect(res.dueDate).toBe('2026-12-25')
+    expect(res.upiApp).toBe('PhonePe')
+    expect(res.maskedAccount).toBe('••9034')
+    expect(res.executionWindow).toContain('1:00 PM')
+    expect(res.frequency).toBe('yearly')
+  })
+
+  it('detects ₹1/₹2 trial setup mandates and max cap limit', () => {
+    const res = parseSmsMessage({
+      sender: 'JK-ICICIB',
+      body: 'UPI-Mandate created for Rs.2.00 towards Google One / Gemini AI student offer trial via Google Pay. Max limit Rs.1950.00 monthly. UMN: gpay.gem9821@okhdfcbank.',
+      timestamp: Date.now(),
+    })
+    expect(res.eventType).toBe('mandate_created')
+    expect(res.isTrialHint).toBe(true)
+    expect(res.amount).toBe(2)
+    expect(res.maxAmount).toBe(1950)
+    expect(res.merchantKey).toBe('google-one-gemini')
+  })
+
+  it('extracts previous & revised amounts for price hike SMS', () => {
+    const res = parseSmsMessage({
+      sender: 'AD-HDFCBK',
+      body: 'Pre-Debit Notification: Your Standing Instruction for NETFLIX INDIA monthly plan has been revised from Rs.649.00 to Rs.799.00 and will be debited on 28-Dec-2026 on Credit Card XX7742.',
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.rail).toBe('credit_card_si')
+    expect(res.previousAmountHint).toBe(649)
+    expect(res.amount).toBe(799)
+    expect(res.merchantKey).toBe('netflix')
+  })
+
+  it('parses Android SMS Backup & Restore XML files', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<smses count="2">
+  <sms address="AD-HDFCBK" date="1766534400000" body="Rs.119.00 auto-debited via UPI AutoPay towards Spotify monthly from A/c XX1234." />
+  <sms address="VK-OTP" date="1766534400000" body="123456 is your OTP. Do not share with anyone." />
+</smses>`
+    const parsed = parseAndroidBackupXml(xml)
+    expect(parsed).toHaveLength(2)
+    expect(parsed[0].eventType).toBe('debit_executed')
+    expect(parsed[0].merchantKey).toBe('spotify')
+    expect(parsed[1].eventType).toBe('ignored_otp')
+  })
+
+  it('parses multi-SMS pasted raw batches separated by blank lines or ---', () => {
+    const raw = `From: AD-HDFCBK
+Your UPI AutoPay mandate towards Canva Pro (Rs.500.00 monthly) has been paused.
+---
+From: AX-AXISBK
+Your UPI AutoPay mandate towards JioHotstar has been revoked successfully.`
+    const res = parseRawBatch(raw)
+    expect(res).toHaveLength(2)
+    expect(res[0].eventType).toBe('mandate_paused')
+    expect(res[1].eventType).toBe('mandate_revoked')
+  })
+})
+
+describe('reconciler — Risk & Lifecycle Intelligence', () => {
+  it('flags trial conversion, price hike, duplicate, zombie debit, and 24h PDN in sample inbox', () => {
+    const events = buildSampleSmsInbox().map((s) => parseSmsMessage(s))
+    const mandates = reconcileMandates(events, [])
+    const stats = computeShieldStats(events)
+
+    expect(stats.otpsBlocked).toBe(2)
+    expect(stats.promosBlocked).toBe(2)
+
+    const gemini = mandates.find((m) => m.merchantKey === 'google-one-gemini')
+    expect(gemini?.riskFlags).toContain('trial_converting')
+    expect(gemini?.riskFlags).toContain('pdn_24h_urgent')
+    expect(gemini?.amount).toBe(1950)
+
+    const zee5 = mandates.find((m) => m.merchantKey === 'zee5')
+    expect(zee5?.riskFlags).toContain('pdn_24h_urgent')
+
+    const netflix = mandates.find((m) => m.merchantKey === 'netflix')
+    expect(netflix?.riskFlags).toContain('price_hike')
+    expect(netflix?.previousAmount).toBe(649)
+    expect(netflix?.amount).toBe(799)
+
+    const canvaMandates = mandates.filter((m) => m.merchantKey === 'canva')
+    expect(canvaMandates.length).toBe(2)
+    expect(canvaMandates.every((m) => m.riskFlags.includes('duplicate'))).toBe(true)
+
+    const cult = mandates.find((m) => m.merchantKey === 'cultfit')
+    expect(cult?.riskFlags).toContain('zombie_charge')
+
+    const zerodha = mandates.find((m) => m.merchantKey === 'zerodha-coin')
+    expect(zerodha?.isEssential).toBe(true)
+  })
+})

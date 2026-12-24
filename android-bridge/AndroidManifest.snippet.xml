@@ -1,0 +1,27 @@
+<!--
+  MandateGuard AndroidManifest Snippets
+  Choose ONE flavor: Play Store (NotificationListener) OR Offline Sideload (READ_SMS, NO INTERNET).
+-->
+
+<!-- === FLAVOR A: Play Store Edition (No READ_SMS required) === -->
+<service
+    android:name="com.mandateguard.bridge.MandateNotificationListener"
+    android:label="MandateGuard Local Alert Guard"
+    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+    android:exported="false">
+    <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+    </intent-filter>
+</service>
+
+<!-- === FLAVOR B: Offline Sideload Edition (Remove INTERNET permission completely!) === -->
+<!-- <uses-permission android:name="android.permission.RECEIVE_SMS" /> -->
+<!-- <uses-permission android:name="android.permission.READ_SMS" /> -->
+<!-- <receiver
+    android:name="com.mandateguard.bridge.SmsReceiver"
+    android:permission="android.permission.BROADCAST_SMS"
+    android:exported="true">
+    <intent-filter android:priority="999">
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+    </intent-filter>
+</receiver> -->
