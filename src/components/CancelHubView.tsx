@@ -6,13 +6,13 @@ import {
   Download,
   RotateCcw,
   Trash2,
-  ShieldAlert,
   FileText,
 } from 'lucide-react'
-import { BANK_SIHUB_LIST, CANCEL_PLAYBOOKS } from '../data/cancelGuides'
+import { CANCEL_PLAYBOOKS } from '../data/cancelGuides'
 import { DISPUTE_REASONS, generateDisputeLetter, type DisputeReason } from '../utils/dispute'
 import type { Mandate } from '../types/mandate'
 import { MobileSetupPanel } from './MobileSetupPanel'
+import { MyUpiAppLauncher } from './MyUpiAppLauncher'
 
 interface CancelHubViewProps {
   mandates: Mandate[]
@@ -23,6 +23,7 @@ interface CancelHubViewProps {
   onClearAll: () => void
   onSyncAndroid: () => Promise<number>
   onCheckClipboard: () => Promise<void>
+  onImportMandates: (mandates: Mandate[]) => void
   onOpenWizard?: () => void
   onToast: (msg: string) => void
 }
@@ -36,6 +37,7 @@ export function CancelHubView({
   onClearAll,
   onSyncAndroid,
   onCheckClipboard,
+  onImportMandates,
   onOpenWizard,
   onToast,
 }: CancelHubViewProps) {
@@ -72,52 +74,8 @@ export function CancelHubView({
 
   return (
     <div className="stack-lg">
-      {/* NPCI Centralized Kill Switch Hero */}
-      <section className="urgent-banner">
-        <div>
-          <div className="urgent-banner-eyebrow">
-            <ShieldAlert size={14} /> Official Centralized UPI Kill Switch
-          </div>
-          <h2>Can&apos;t find where an AutoPay started? Use NPCI MyUPI</h2>
-          <p>
-            <strong>upihelp.npci.org.in</strong> shows all active UPI AutoPay mandates across GPay, PhonePe, Paytm, BHIM, and every linked bank in one place — pause or revoke unwanted mandates in 2 minutes.
-          </p>
-        </div>
-        <a
-          href="https://upihelp.npci.org.in/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-primary"
-        >
-          Open upihelp.npci.org.in <ExternalLink size={15} />
-        </a>
-      </section>
-
-      {/* Bank SIHUB Portals */}
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2 className="card-title">Credit &amp; Debit Card Standing Instructions (SIHUB)</h2>
-            <p className="card-subtitle">
-              Cancel recurring card charges directly at your bank&apos;s official Mandate Hub portal
-            </p>
-          </div>
-        </div>
-        <div className="sihub-grid">
-          {BANK_SIHUB_LIST.map((item) => (
-            <a
-              key={item.url}
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="sihub-tile"
-            >
-              <span>{item.bank}</span>
-              <ExternalLink size={14} color="#059669" />
-            </a>
-          ))}
-        </div>
-      </section>
+      {/* Official NPCI MyUPI-Style App Launcher & Bulk Mandate Importer */}
+      <MyUpiAppLauncher onImportMandates={onImportMandates} onToast={onToast} />
 
       {/* UPI Apps & App Stores */}
       <section className="playbook-grid">

@@ -57,9 +57,20 @@ Google Play heavily restricts `READ_SMS` (requiring a `Permissions Declaration F
 
 ---
 
+## December 2026 NPCI MyUPI Shift & Why We Don't Scrape NPCI
+
+- In **December 2026**, NPCI removed website OTP login on `upihelp.npci.org.in` (to eliminate OTP-phishing scams) and moved **MyUPI** strictly inside **20 supported UPI & bank apps** (BHIM, PhonePe, Paytm, Navi, super.money, Popclub, INDmoney, FamApp, Jupiter, PayZapp, YONO SBI, Kotak, BOI, Indian Bank, UCO, Yes Bank, CUB, KVB, SIB, TMB). **Google Pay, Amazon Pay, CRED & WhatsApp Pay are not on MyUPI yet.**
+- Third-party apps **cannot** legally query NPCI's internal MyUPI APIs without an NPCI PSP/TPAP license.
+- **MandateGuard's solution:**
+  1. **Official MyUPI App Launcher (`MyUPI Hub`)**: Searchable 34-app icon grid that launches the installed Android UPI/bank app directly (via `launchAppOrUrl` + `<queries>`), shows exact Dec 2026 tap-by-tap paths, and falls back to official portals/app stores.
+  2. **Bulk Portal Mandate Importer (`portalImporter.ts`)**: Paste lines/CSV/tables copied from MyUPI, GPay, PhonePe, Paytm, or SIHUB straight into MandateGuard with instant preview & duplicate checking.
+  3. **Future Regulated Auto-Fetch Path**: **RBI Account Aggregator (Sahamati)** consent-based bank statement API (`FIU` partner integration) to legally auto-detect recurring debits & eNACH mandates with user consent.
+
+---
+
 ## Product Roadmap
 
-- **v1.0 (Current)**: Local-first React + TypeScript PWA, multi-bank Indian SMS & UPI AutoPay parser engine, Privacy Shield, 24h PDN Radar, Risk Detectors (Trial, Price Hike, Duplicate, Zombie, High Cap), Renewal Calendar, Cancel Hub (`upihelp.npci.org.in` & SIHUB), Dispute Letter Generator, XML/JSON/CSV import & export, full unit tests, Kotlin Android bridge code.
-- **v1.1**: Capacitor Android wrapper compiling `android-bridge/` into signed APK (Play Store Notification mode + Offline no-internet APK).
-- **v1.2**: Encrypted local-only backup (Web Crypto AES-GCM passphrase export) & optional Hindi / Hinglish / regional SMS templates.
-- **v1.3**: Shared household view via encrypted peer-to-peer / user-owned cloud backup (strictly opt-in).
+- **v1.0 (Current)**: Local-first React + TypeScript PWA + Capacitor 8 Android (`playStore` & `demo` Play-Protect-safe flavors) + iOS (`PrivacyInfo.xcprivacy` + Shortcuts automation), 5-layer format-resilient alert engine (SMS + UPI Push + Email HTML `.eml` + Hinglish + self-learning trainer + `rule-pack.json`), **MyUPI 34-app launcher & bulk portal importer**, Renewal Calendar with mobile dots, 1-click Dispute Letter Generator.
+- **v1.1**: Publish Android `playStore` `.aab` to Google Play Internal Testing (unlocks live background `MandateNotificationListener`) & archive iOS `.ipa` via Xcode.
+- **v1.2**: Encrypted local-only backup (Web Crypto AES-GCM) & optional on-device screenshot OCR importer for MyUPI/SIHUB screenshots.
+- **v1.3**: RBI **Account Aggregator (Sahamati)** consent-based auto-sync for complete bank statement + eNACH history across Indian banks.

@@ -12,10 +12,11 @@ import {
 import type { Mandate } from '../types/mandate'
 import {
   IOS_SHORTCUT_URL_TEMPLATE,
-  getAndroidNotificationAccess,
+  getNativeCapabilities,
   getPlatformInfo,
   openAndroidNotificationSettings,
   scheduleMandateReminders,
+  type NativeCapabilities,
 } from '../utils/mobileBridge'
 import { PrivacyPolicyModal } from './PrivacyPolicyModal'
 import { ProminentDisclosureModal } from './ProminentDisclosureModal'
@@ -36,7 +37,12 @@ export function MobileSetupPanel({
   onToast,
 }: MobileSetupPanelProps) {
   const { platform, isNative } = getPlatformInfo()
-  const [androidEnabled, setAndroidEnabled] = useState(false)
+  const [caps, setCaps] = useState<NativeCapabilities>({
+    hasNotificationListener: false,
+    notificationListenerEnabled: false,
+    appId: 'web',
+    isDemoSafeBuild: false,
+  })
   const [copiedShortcut, setCopiedShortcut] = useState(false)
   const [reminderStatus, setReminderStatus] = useState<string | null>(null)
   const [showDisclosure, setShowDisclosure] = useState(false)
@@ -44,7 +50,7 @@ export function MobileSetupPanel({
 
   useEffect(() => {
     if (platform === 'android' && isNative) {
-      void getAndroidNotificationAccess().then(setAndroidEnabled)
+      void getNativeCapabilities().then(setCaps)
     }
   }, [platform, isNative])
 
@@ -67,8 +73,12 @@ export function MobileSetupPanel({
 
   async function handleAgreeDisclosure() {
     setShowDisclosure(false)
-    await openAndroidNotificationSettings()
-    onToast('Enable "MandateGuard AutoPay Alert Reader" then return')
+    const ok = await openAndroidNotificationSettings()
+    onToast(
+      ok
+        ? 'Enable "MandateGuard AutoPay Alert Reader" then return'
+        : 'Demo-Safe build disables background listener for Play Protect compatibility.'
+    )
   }
 
   return (
@@ -79,35 +89,49 @@ export function MobileSetupPanel({
           <div className="card-header" style={{ marginBottom: 0 }}>
             <div>
               <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <Smartphone size={17} color="#059669" /> Android Auto-Read (Play Store Ready)
+                <Smartphone size={17} color="#059669" /> Android Auto-Read
               </h2>
               <p className="card-subtitle">
-                Capacitor Android project in <code>android/</code> — zero <code>READ_SMS</code> permission
+                {caps.isDemoSafeBuild
+                  ? 'Demo-Safe Build (Play Protect Verified)'
+                  : 'Play Store Build — zero READ_SMS permission'}
               </p>
             </div>
             {platform === 'android' && isNative ? (
-              <span className={`badge ${androidEnabled ? 'badge-safe' : 'badge-warn'}`}>
-                {androidEnabled ? 'Enabled' : 'Permission Needed'}
-              </span>
+              caps.isDemoSafeBuild ? (
+                <span className="badge badge-info">Demo-Safe</span>
+              ) : (
+                <span className={`badge ${caps.notificationListenerEnabled ? 'badge-safe' : 'badge-warn'}`}>
+                  {caps.notificationListenerEnabled ? 'Enabled' : 'Permission Needed'}
+                </span>
+              )
             ) : (
               <span className="badge badge-info">Store Ready</span>
             )}
           </div>
 
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-            Reads SMS, UPI &amp; bank email alerts locally using{' '}
-            <code>MandateNotificationListener.java</code> + on-device <code>PrivacyFilter.java</code>. OTPs are dropped in memory — zero cloud uploads.
+            {caps.isDemoSafeBuild ? (
+              <>
+                This sideloaded <strong>Demo-Safe APK</strong> omits background Notification Access so Google Play Protect allows direct install in India. Use <strong>MyUPI App Launcher</strong>, SMS/Email paste, XML/<code>.eml</code> import &amp; 24h reminders here — live background reading turns on in the Play Store release.
+              </>
+            ) : (
+              <>
+                Reads SMS, UPI &amp; bank email alerts locally using{' '}
+                <code>MandateNotificationListener.java</code> + on-device <code>PrivacyFilter.java</code>. OTPs are dropped in memory — zero cloud uploads.
+              </>
+            )}
           </p>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {platform === 'android' && isNative ? (
+            {platform === 'android' && isNative && caps.hasNotificationListener ? (
               <>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={() => setShowDisclosure(true)}
                 >
-                  <Settings size={14} /> {androidEnabled ? 'Notification Settings' : 'Enable Auto-Read'}
+                  <Settings size={14} /> {caps.notificationListenerEnabled ? 'Notification Settings' : 'Enable Auto-Read'}
                 </button>
                 <button
                   type="button"
@@ -115,7 +139,7 @@ export function MobileSetupPanel({
                   onClick={async () => {
                     const count = await onSyncAndroid()
                     onToast(count > 0 ? `Imported ${count} new AutoPay alert(s)` : 'No new queued alerts')
-                    setAndroidEnabled(await getAndroidNotificationAccess())
+                    setCaps(await getNativeCapabilities())
                   }}
                 >
                   <RefreshCw size={14} /> Sync Now

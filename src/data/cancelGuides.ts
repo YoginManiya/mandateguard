@@ -3,19 +3,19 @@ import type { CancelPlaybook, PaymentRail } from '../types/mandate'
 export const CANCEL_PLAYBOOKS: CancelPlaybook[] = [
   {
     id: 'npci-upihelp',
-    title: 'NPCI Centralized UPI AutoPay Kill Switch',
-    shortLabel: 'NPCI MyUPI Portal',
-    portalName: 'upihelp.npci.org.in',
+    title: 'NPCI MyUPI Cross-App Mandate Manager',
+    shortLabel: 'NPCI MyUPI',
+    portalName: 'MyUPI (BHIM / PhonePe / Paytm)',
     url: 'https://upihelp.npci.org.in/',
     railGroup: 'upi',
-    estimatedTime: '2 min',
+    estimatedTime: '1 min',
     steps: [
-      'Open upihelp.npci.org.in (MyUPI portal by NPCI) on your phone or browser.',
-      'Sign in using the mobile number linked to your UPI bank account and verify OTP.',
-      'Go to "My Mandates" / "Show my AUTOPAY Mandates" to see active mandates across ALL UPI apps and banks.',
-      'Select the unwanted mandate and tap "Pause" or "Revoke" to cancel it permanently.',
+      'As of Dec 2026, NPCI moved MyUPI off website OTP login and into 20 supported UPI & bank apps (no OTP required!).',
+      'Open BHIM (shortest: Home → MyUPI), PhonePe (? Help → MyUPI), or Paytm (Profile → Settings → MyUPI).',
+      'View active UPI AutoPay mandates across ALL apps in one list — including Google Pay, Amazon Pay & CRED!',
+      'Select any unwanted mandate to Pause or Revoke it permanently.',
     ],
-    tip: 'Use this when a merchant app hides the cancel button or when you forgot which UPI app created the mandate.',
+    tip: 'Google Pay is NOT on NPCI\'s MyUPI list yet — open BHIM or PhonePe MyUPI instead to manage your Google Pay mandates too!',
   },
   {
     id: 'gpay-autopay',
@@ -259,6 +259,7 @@ export const BANK_SIHUB_LIST = [
   { bank: 'Kotak Mahindra', guideId: 'sihub-kotak', url: 'https://www.sihub.in/managesi/kotak' },
   { bank: 'Federal Bank', guideId: 'sihub-federal', url: 'https://www.sihub.in/managesi/federal' },
   { bank: 'IndusInd Bank', guideId: 'sihub-indusind', url: 'https://www.sihub.in/managesi/indusinddebit' },
+  { bank: 'Canara Bank', guideId: 'sihub-canara', url: 'https://www.sihub.in/managesi/canara' },
 ]
 
 export function getPlaybookById(id: string): CancelPlaybook {

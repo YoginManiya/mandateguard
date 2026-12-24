@@ -129,25 +129,45 @@ export function CalendarView({ mandates, onSelectMandate }: CalendarViewProps) {
                     </span>
                   )}
                 </div>
-                {items.slice(0, 2).map((m) => (
-                  <div
-                    key={m.id}
-                    className={`cal-pill ${
-                      m.riskFlags.includes('pdn_24h_urgent')
-                        ? 'urgent'
-                        : m.riskFlags.includes('price_hike')
-                        ? 'danger'
-                        : m.isEssential
-                        ? 'safe'
-                        : ''
-                    }`}
-                  >
-                    {m.merchantName.split(' ')[0]} {formatInr(m.amount)}
-                  </div>
-                ))}
-                {items.length > 2 && (
-                  <div style={{ fontSize: 10, color: 'var(--ink-muted)', fontWeight: 700 }}>
-                    +{items.length - 2} more
+                <div className="cal-desktop-pills">
+                  {items.slice(0, 2).map((m) => (
+                    <div
+                      key={m.id}
+                      className={`cal-pill ${
+                        m.riskFlags.includes('pdn_24h_urgent')
+                          ? 'urgent'
+                          : m.riskFlags.includes('price_hike')
+                          ? 'danger'
+                          : m.isEssential
+                          ? 'safe'
+                          : ''
+                      }`}
+                    >
+                      {m.merchantName.split(' ')[0]} {formatInr(m.amount)}
+                    </div>
+                  ))}
+                  {items.length > 2 && (
+                    <div style={{ fontSize: 10, color: 'var(--ink-muted)', fontWeight: 700 }}>
+                      +{items.length - 2} more
+                    </div>
+                  )}
+                </div>
+                {items.length > 0 && (
+                  <div className="cal-mobile-dots" aria-hidden="true">
+                    {items.slice(0, 3).map((m) => (
+                      <span
+                        key={m.id}
+                        className={`cal-dot ${
+                          m.riskFlags.includes('pdn_24h_urgent')
+                            ? 'urgent'
+                            : m.riskFlags.includes('price_hike')
+                            ? 'danger'
+                            : m.isEssential
+                            ? 'safe'
+                            : ''
+                        }`}
+                      />
+                    ))}
                   </div>
                 )}
               </button>

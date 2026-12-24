@@ -260,3 +260,37 @@ describe('Universal Format-Resilient Parser — Bank Format Drift Stress Tests',
     expect(valid?.version).toBe('2027.1.0')
   })
 })
+
+import { HUB_APPS } from '../data/myUpiApps'
+import { draftsToMandates, parsePortalMandateList } from './portalImporter'
+
+describe('MyUPI Hub & Portal List Importer (Dec 2026)', () => {
+  it('lists all 20 official NPCI MyUPI apps and flags GPay as non-MyUPI', () => {
+    const myUpiApps = HUB_APPS.filter((a) => a.supportsMyUpi)
+    expect(myUpiApps.length).toBe(20)
+    const gpay = HUB_APPS.find((a) => a.id === 'gpay')
+    expect(gpay?.supportsMyUpi).toBe(false)
+    const bhim = HUB_APPS.find((a) => a.id === 'bhim')
+    expect(bhim?.supportsMyUpi).toBe(true)
+    expect(bhim?.androidPackage).toBe('in.org.npci.upiapp')
+  })
+
+  it('parses copied MyUPI/GPay/SIHUB mandate lines into Mandate objects', () => {
+    const sample = `Netflix - ₹649 - Monthly - Active
+Spotify ₹119 monthly Paytm
+ZEE5 Rs 1199 yearly paused
+Canva Pro | 500 | PhonePe | 2026-12-28`
+    const drafts = parsePortalMandateList(sample, 'BHIM')
+    expect(drafts).toHaveLength(4)
+    expect(drafts[0].merchantName).toBe('Netflix')
+    expect(drafts[0].amount).toBe(649)
+    expect(drafts[1].upiApp).toBe('Paytm')
+    expect(drafts[2].status).toBe('paused')
+    expect(drafts[2].frequency).toBe('yearly')
+    expect(drafts[3].nextDueDate).toBe('2026-12-28')
+
+    const mandates = draftsToMandates(drafts)
+    expect(mandates).toHaveLength(4)
+    expect(mandates[0].yearlyCost).toBe(649 * 12)
+  })
+})

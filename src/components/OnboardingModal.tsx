@@ -17,10 +17,11 @@ import {
 import type { AppView, Mandate } from '../types/mandate'
 import {
   IOS_SHORTCUT_URL_TEMPLATE,
-  getAndroidNotificationAccess,
+  getNativeCapabilities,
   getPlatformInfo,
   openAndroidNotificationSettings,
   scheduleMandateReminders,
+  type NativeCapabilities,
 } from '../utils/mobileBridge'
 
 interface OnboardingModalProps {
@@ -38,19 +39,28 @@ export function OnboardingModal({
 }: OnboardingModalProps) {
   const { platform, isNative } = getPlatformInfo()
   const [step, setStep] = useState<1 | 2 | 3>(1)
-  const [androidAccess, setAndroidAccess] = useState(false)
+  const [caps, setCaps] = useState<NativeCapabilities>({
+    hasNotificationListener: false,
+    notificationListenerEnabled: false,
+    appId: 'web',
+    isDemoSafeBuild: false,
+  })
   const [remindersDone, setRemindersDone] = useState(false)
   const [copiedShortcut, setCopiedShortcut] = useState(false)
 
   useEffect(() => {
     if (platform === 'android' && isNative) {
-      void getAndroidNotificationAccess().then(setAndroidAccess)
+      void getNativeCapabilities().then(setCaps)
     }
   }, [platform, isNative, step])
 
   async function handleEnableAndroidAccess() {
-    await openAndroidNotificationSettings()
-    onToast('Turn ON "MandateGuard AutoPay Alert Reader", then return to app')
+    const ok = await openAndroidNotificationSettings()
+    onToast(
+      ok
+        ? 'Turn ON "MandateGuard AutoPay Alert Reader", then return to app'
+        : 'Demo-Safe APK omits Notification Access for Play Protect compatibility.'
+    )
   }
 
   async function handleEnableReminders() {
@@ -66,7 +76,7 @@ export function OnboardingModal({
       onToast('iPhone Shortcut URL copied')
       setTimeout(() => setCopiedShortcut(false), 1800)
     } catch {
-      onToast('Copy the URL template from Cancel Hub')
+      onToast('Copy the URL template from MyUPI Hub')
     }
   }
 
@@ -188,7 +198,7 @@ export function OnboardingModal({
                   Enable Smart Alerts &amp; Permissions
                 </h3>
                 <p style={{ margin: 0, fontSize: 13 }}>
-                  Grant only what you need. You can skip any permission and still use manual entry or paste/import.
+                  Grant only what you need. You can skip any permission and still use MyUPI Hub, paste/import, or manual entry.
                 </p>
               </div>
 
@@ -218,22 +228,26 @@ export function OnboardingModal({
                     <strong style={{ color: 'var(--ink-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Smartphone size={15} color="#059669" /> Auto-Detect Bank &amp; UPI Alerts
                     </strong>
-                    <span className={`badge ${androidAccess ? 'badge-safe' : 'badge-warn'}`}>
-                      {androidAccess ? 'Enabled' : isNative ? 'Recommended' : 'Android Feature'}
+                    <span className={`badge ${caps.isDemoSafeBuild ? 'badge-info' : caps.notificationListenerEnabled ? 'badge-safe' : 'badge-warn'}`}>
+                      {caps.isDemoSafeBuild ? 'Demo-Safe APK' : caps.notificationListenerEnabled ? 'Enabled' : isNative ? 'Recommended' : 'Play Store Build'}
                     </span>
                   </div>
                   <p style={{ margin: 0, fontSize: 12.5 }}>
-                    <strong>Prominent Disclosure:</strong> MandateGuard uses Android <strong>Notification Access</strong> solely on-device to read recurring payment / AutoPay alerts from messaging, UPI, email &amp; bank apps. <strong>OTPs, personal chats &amp; spam are dropped in memory and never stored or transmitted.</strong>
+                    {caps.isDemoSafeBuild ? (
+                      <>
+                        This sideloaded <strong>Demo-Safe APK</strong> skips Notification Access so Play Protect allows direct install. Tap <strong>Continue</strong> to launch <strong>MyUPI Hub</strong> (BHIM, PhonePe, Paytm, SIHUB) and import your real mandates!
+                      </>
+                    ) : (
+                      <>
+                        <strong>Prominent Disclosure:</strong> MandateGuard uses Android <strong>Notification Access</strong> solely on-device to read recurring payment / AutoPay alerts from messaging, UPI, email &amp; bank apps. <strong>OTPs, personal chats &amp; spam are dropped in memory and never stored or transmitted.</strong>
+                      </>
+                    )}
                   </p>
-                  {platform === 'android' && isNative ? (
+                  {platform === 'android' && isNative && caps.hasNotificationListener ? (
                     <button type="button" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={handleEnableAndroidAccess}>
-                      <Settings size={14} /> {androidAccess ? 'Open Notification Settings' : 'I Agree — Enable Auto-Read'}
+                      <Settings size={14} /> {caps.notificationListenerEnabled ? 'Open Notification Settings' : 'I Agree — Enable Auto-Read'}
                     </button>
-                  ) : (
-                    <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                      On the installed Android app, tapping this opens Android Notification Access settings directly.
-                    </span>
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -265,15 +279,33 @@ export function OnboardingModal({
                   How to find your PAST mandates
                 </h3>
                 <p style={{ margin: 0, fontSize: 13 }}>
-                  Notification Access catches <strong>new &amp; upcoming alerts from today onward</strong> (plus any unread alerts in your shade). To catch <strong>old mandates created before install</strong>, use any of these 3 instant paths:
+                  Use any of these 3 instant paths to bring in <strong>old mandates created before today</strong>:
                 </p>
               </div>
 
               <div className="stack">
                 <div className="timeline-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                   <div>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--ink-primary)' }}>
+                      1. Launch MyUPI Hub (20 Official Apps)
+                    </div>
+                    <div style={{ fontSize: 12, marginTop: 2 }}>
+                      Tap <strong>BHIM, PhonePe, or Paytm</strong> → MyUPI (no OTP login on web as of Dec 2026!) to see ALL mandates across every UPI app including GPay — then paste them into MandateGuard.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onComplete({ startFresh: false, navigateTo: 'cancel-hub' })}
+                  >
+                    Open Hub
+                  </button>
+                </div>
+
+                <div className="timeline-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <div>
                     <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--ink-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <History size={15} color="#059669" /> 1. Import Past SMS / Bank Emails
+                      <History size={15} color="#059669" /> 2. Import Past SMS / Bank Emails
                     </div>
                     <div style={{ fontSize: 12, marginTop: 2 }}>
                       Upload Android <code>.xml</code> SMS backup or paste old bank email alerts (<code>.eml</code>) to rebuild months of history.
@@ -291,10 +323,10 @@ export function OnboardingModal({
                 <div className="timeline-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--ink-primary)' }}>
-                      2. See ALL Old UPI Mandates (Official NPCI)
+                      3. Card Standing Instructions (SIHUB)
                     </div>
                     <div style={{ fontSize: 12, marginTop: 2 }}>
-                      Lists every active mandate across GPay, PhonePe, Paytm, BHIM &amp; all banks — even from years ago!
+                      Find every old Credit &amp; Debit Card mandate across HDFC, ICICI, SBI, Axis, Kotak, Federal, IndusInd &amp; Canara inside MyUPI Hub.
                     </div>
                   </div>
                   <a
@@ -305,24 +337,6 @@ export function OnboardingModal({
                   >
                     NPCI <ExternalLink size={12} />
                   </a>
-                </div>
-
-                <div className="timeline-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--ink-primary)' }}>
-                      3. Card Standing Instructions (SIHUB)
-                    </div>
-                    <div style={{ fontSize: 12, marginTop: 2 }}>
-                      Find every old Credit &amp; Debit Card recurring mandate inside Cancel Hub&apos;s 7-bank SIHUB links.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onComplete({ startFresh: false, navigateTo: 'cancel-hub' })}
-                  >
-                    Open Hub
-                  </button>
                 </div>
               </div>
             </>

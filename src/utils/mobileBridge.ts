@@ -8,9 +8,22 @@ import type { Mandate, RawSmsInput } from '../types/mandate'
 
 export type RuntimePlatform = 'android' | 'ios' | 'web'
 
+export interface NativeCapabilities {
+  hasNotificationListener: boolean
+  notificationListenerEnabled: boolean
+  appId: string
+  isDemoSafeBuild: boolean
+}
+
 interface MandateGuardNativePlugin {
+  getCapabilities(): Promise<{
+    hasNotificationListener: boolean
+    notificationListenerEnabled: boolean
+    appId: string
+  }>
   getNotificationAccessStatus(): Promise<{ enabled: boolean }>
   openNotificationAccessSettings(): Promise<void>
+  launchAppOrUrl(options: { packageName?: string; fallbackUrl?: string }): Promise<{ opened: 'app' | 'url' }>
   drainPendingAlerts(): Promise<{ alerts: Array<{ sender: string; body: string; timestamp: number }> }>
 }
 
@@ -23,6 +36,63 @@ export function getPlatformInfo(): { platform: RuntimePlatform; isNative: boolea
   const p = Capacitor.getPlatform()
   const platform: RuntimePlatform = p === 'android' ? 'android' : p === 'ios' ? 'ios' : 'web'
   return { platform, isNative: Capacitor.isNativePlatform() }
+}
+
+export async function getNativeCapabilities(): Promise<NativeCapabilities> {
+  if (Capacitor.getPlatform() !== 'android' || !Capacitor.isNativePlatform()) {
+    return {
+      hasNotificationListener: false,
+      notificationListenerEnabled: false,
+      appId: 'web',
+      isDemoSafeBuild: false,
+    }
+  }
+  try {
+    const res = await MandateGuardNative.getCapabilities()
+    const has = Boolean(res?.hasNotificationListener)
+    return {
+      hasNotificationListener: has,
+      notificationListenerEnabled: Boolean(res?.notificationListenerEnabled),
+      appId: res?.appId || 'app.mandateguard.mobile',
+      isDemoSafeBuild: !has,
+    }
+  } catch {
+    return {
+      hasNotificationListener: false,
+      notificationListenerEnabled: false,
+      appId: 'app.mandateguard.mobile',
+      isDemoSafeBuild: true,
+    }
+  }
+}
+
+/**
+ * Opens an official installed Android UPI/Bank app directly via package name,
+ * or safely falls back to the official portal URL / Play Store / App Store link.
+ */
+export async function launchExternalAppOrUrl(params: {
+  androidPackage?: string
+  webUrl: string
+  iosStoreUrl?: string
+}): Promise<'app' | 'url'> {
+  const platform = Capacitor.getPlatform()
+  const fallback =
+    platform === 'ios' && params.iosStoreUrl ? params.iosStoreUrl : params.webUrl
+
+  if (platform === 'android' && Capacitor.isNativePlatform()) {
+    try {
+      const res = await MandateGuardNative.launchAppOrUrl({
+        packageName: params.androidPackage || '',
+        fallbackUrl: fallback,
+      })
+      return res?.opened || 'url'
+    } catch {
+      // Fallback below
+    }
+  }
+
+  window.open(fallback, '_blank', 'noopener,noreferrer')
+  return 'url'
 }
 
 /**
@@ -51,9 +121,10 @@ export function parseIngestDeepLink(rawUrl: string): RawSmsInput | null {
 export async function initNativeChrome(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   try {
-    await StatusBar.setStyle({ style: Style.Dark })
+    // Light app header (#F4F5F1) requires dark system status bar icons (Style.Light in Capacitor)
+    await StatusBar.setStyle({ style: Style.Light })
     if (Capacitor.getPlatform() === 'android') {
-      await StatusBar.setBackgroundColor({ color: '#0F172A' })
+      await StatusBar.setBackgroundColor({ color: '#F4F5F1' })
     }
   } catch {
     // Non-fatal on devices without status bar API
@@ -159,7 +230,7 @@ export async function scheduleMandateReminders(mandates: Mandate[]): Promise<{
     return {
       supported: true,
       scheduledCount: activeWithDates.length,
-      message: `Browser alerts enabled. Install the Android/iOS app for scheduled background reminders across ${activeWithDates.length} mandate(s).`,
+      message: `Browser alerts enabled across ${activeWithDates.length} upcoming mandate(s).`,
     }
   }
 
@@ -173,7 +244,6 @@ export async function scheduleMandateReminders(mandates: Mandate[]): Promise<{
       }
     }
 
-    // Clear previous scheduled reminders
     const pending = await LocalNotifications.getPending()
     if (pending.notifications.length > 0) {
       await LocalNotifications.cancel({ notifications: pending.notifications })
@@ -184,11 +254,8 @@ export async function scheduleMandateReminders(mandates: Mandate[]): Promise<{
       .map((m, idx) => {
         const [y, mo, d] = (m.nextDueDate || '').split('-').map(Number)
         if (!y || !mo || !d) return null
-        // Remind 24 hours before due date at 9:00 AM local time
         const remindAt = new Date(y, mo - 1, d - 1, 9, 0, 0)
         if (remindAt.getTime() <= nowMs + 60_000) {
-          // If due tomorrow/today, remind in 10 seconds so user confirms notifications work?
-          // Better: remind at 2 minutes only if within 24h window and due date is future/today
           const dueDay = new Date(y, mo - 1, d, 9, 0, 0)
           if (dueDay.getTime() < nowMs - 24 * 60 * 60 * 1000) return null
           remindAt.setTime(nowMs + (idx + 1) * 60_000)
@@ -223,6 +290,7 @@ export async function scheduleMandateReminders(mandates: Mandate[]): Promise<{
 export async function attachMobileListeners(handlers: {
   onDeepLinkSms: (input: RawSmsInput) => void
   onResume: () => void
+  onBackButton: () => boolean // returns true if app handled back navigation internally
 }): Promise<() => void> {
   if (!Capacitor.isNativePlatform()) return () => {}
 
@@ -235,7 +303,13 @@ export async function attachMobileListeners(handlers: {
     if (isActive) handlers.onResume()
   })
 
-  // Handle cold-start launch via mandateguard:// URL
+  const backSub = await CapApp.addListener('backButton', () => {
+    const handled = handlers.onBackButton()
+    if (!handled) {
+      void CapApp.minimizeApp()
+    }
+  })
+
   try {
     const launch = await CapApp.getLaunchUrl()
     if (launch?.url) {
@@ -249,5 +323,6 @@ export async function attachMobileListeners(handlers: {
   return () => {
     void urlSub.remove()
     void stateSub.remove()
+    void backSub.remove()
   }
 }

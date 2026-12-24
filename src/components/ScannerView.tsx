@@ -34,6 +34,7 @@ interface ScannerViewProps {
   events: ParsedSmsEvent[]
   shieldStats: ShieldStats
   onIngestEvents: (newEvents: ParsedSmsEvent[]) => void
+  onReparseEvents?: () => void
 }
 
 const EVENT_LABELS: Record<ParsedSmsEvent['eventType'], { label: string; cls: string }> = {
@@ -76,7 +77,7 @@ const EXTRA_RESILIENCE_TEMPLATES = [
   },
 ]
 
-export function ScannerView({ events, shieldStats, onIngestEvents }: ScannerViewProps) {
+export function ScannerView({ events, shieldStats, onIngestEvents, onReparseEvents }: ScannerViewProps) {
   const [senderInput, setSenderInput] = useState('AD-HDFCBK')
   const [rawText, setRawText] = useState('')
   const [importFeedback, setImportFeedback] = useState<string | null>(null)
@@ -199,9 +200,10 @@ export function ScannerView({ events, shieldStats, onIngestEvents }: ScannerView
     const next = [tpl, ...learnedTemplates]
     saveLearnedTemplates(next)
     setLearnedTemplates(next)
+    onReparseEvents?.()
     setTeachingEvent(null)
     setImportFeedback(
-      `Learned new "${tpl.senderPattern}" format for ${tpl.merchantName}! Future alerts in this wording will parse at 96% confidence.`
+      `Learned new "${tpl.senderPattern}" format for ${tpl.merchantName}! Future & saved alerts now parse at 96% confidence.`
     )
   }
 

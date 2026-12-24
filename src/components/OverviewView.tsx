@@ -41,11 +41,12 @@ export function OverviewView({
 
   const urgentMandates = mandates.filter(
     (m) =>
-      m.riskFlags.includes('pdn_24h_urgent') ||
       m.riskFlags.includes('zombie_charge') ||
-      m.riskFlags.includes('trial_converting') ||
-      m.riskFlags.includes('price_hike') ||
-      m.riskFlags.includes('duplicate')
+      (m.status !== 'cancelled' &&
+        (m.riskFlags.includes('pdn_24h_urgent') ||
+          m.riskFlags.includes('trial_converting') ||
+          m.riskFlags.includes('price_hike') ||
+          m.riskFlags.includes('duplicate')))
   )
   const urgent24h = activeMandates.filter((m) => m.riskFlags.includes('pdn_24h_urgent'))
   const atRiskTotal = urgentMandates.reduce((sum, m) => sum + m.amount, 0)
@@ -82,6 +83,28 @@ export function OverviewView({
         </div>
       )}
 
+      {mandates.length === 0 && (
+        <section className="urgent-banner">
+          <div>
+            <div className="urgent-banner-eyebrow">
+              <Sparkles size={14} /> Ready to Track Your Real Mandates
+            </div>
+            <h2>Find all active UPI &amp; Card AutoPays in 2 minutes</h2>
+            <p>
+              Launch <strong style={{ color: '#fff' }}>MyUPI Hub</strong> (BHIM, PhonePe, Paytm, SIHUB) to see every mandate across all your apps, then paste or import them right here.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('cancel-hub')}>
+              Open MyUPI Hub <ArrowRight size={15} />
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('scanner')}>
+              Scan SMS / Email
+            </button>
+          </div>
+        </section>
+      )}
+
       {urgent24h.length > 0 && (
         <section className="urgent-banner" aria-label="24-hour pre-debit alerts">
           <div>
@@ -94,7 +117,7 @@ export function OverviewView({
             </h2>
             <p>
               Revoke unwanted trials or mandates BEFORE the non-peak execution window via{' '}
-              <strong style={{ color: '#fff' }}>upihelp.npci.org.in</strong> or your UPI app.
+              <strong style={{ color: '#fff' }}>MyUPI Hub</strong> (BHIM, PhonePe, Paytm) or your bank SIHUB portal.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

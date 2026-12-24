@@ -57,4 +57,25 @@
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Android 11+ package visibility for 1-tap official MyUPI / UPI / Bank app launch -->
+    <queries>
+        <package android:name="in.org.npci.upiapp" />
+        <package android:name="com.phonepe.app" />
+        <package android:name="net.one97.paytm" />
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <package android:name="com.naviapp" />
+        <package android:name="money.super.payments" />
+        <package android:name="in.indwealth" />
+        <package android:name="com.fampay.in" />
+        <package android:name="money.jupiter" />
+        <package android:name="com.enstage.wibmo.hdfc" />
+        <package android:name="com.sbi.lotusintouch" />
+        <package android:name="com.msf.kbank.mobile" />
+        <package android:name="com.iris.yes" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+        <package android:name="com.dreamplug.androidapp" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.android.vending" />
+    </queries>
 </manifest>

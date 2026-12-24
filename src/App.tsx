@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LayoutDashboard,
   Layers,
@@ -64,8 +64,8 @@ const VIEW_META: Record<AppView, { title: string; subtitle: string }> = {
     subtitle: '100% on-device parser with automatic OTP & promo blocking',
   },
   'cancel-hub': {
-    title: 'Cancel Hub',
-    subtitle: 'NPCI Kill Switch, bank SIHUB portals, mobile setup & local backup',
+    title: 'MyUPI Hub',
+    subtitle: 'Official MyUPI 20-app launcher, SIHUB portals, importer & dispute letters',
   },
 }
 
@@ -85,6 +85,30 @@ export function App() {
   const [disputeMandateId, setDisputeMandateId] = useState<string | null>(null)
   const [clipboardCandidate, setClipboardCandidate] = useState<RawSmsInput | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const stateRef = useRef<PersistedState>(state)
+
+  useEffect(() => {
+    stateRef.current = state
+    saveState(state)
+  }, [state])
+
+  const backStateRef = useRef({
+    selectedMandateId,
+    showAddModal,
+    showOnboarding,
+    showPrivacyPolicy,
+    view,
+  })
+  useEffect(() => {
+    backStateRef.current = {
+      selectedMandateId,
+      showAddModal,
+      showOnboarding,
+      showPrivacyPolicy,
+      view,
+    }
+  }, [selectedMandateId, showAddModal, showOnboarding, showPrivacyPolicy, view])
 
   const shieldStats = useMemo(() => computeShieldStats(state.events), [state.events])
   const selectedMandate = useMemo(
@@ -107,33 +131,39 @@ export function App() {
   )
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
     setToast(msg)
-    window.setTimeout(() => {
-      setToast((cur) => (cur === msg ? null : cur))
-    }, 2600)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 2800)
   }, [])
 
-  const ingestRawInputs = useCallback((inputs: RawSmsInput[], toastLabel?: string): number => {
-    if (inputs.length === 0) return 0
-    const parsedList = inputs.map((input) => parseSmsMessage(input))
-    let addedCount = 0
-    setState((prev) => {
+  const ingestRawInputs = useCallback(
+    (inputs: RawSmsInput[], toastLabel?: string): number => {
+      if (inputs.length === 0) return 0
+      const parsedList = inputs.map((input) => parseSmsMessage(input))
+      const prev = stateRef.current
       const existingIds = new Set(prev.events.map((e) => e.id))
       const fresh = parsedList.filter((e) => !existingIds.has(e.id))
-      addedCount = fresh.length
-      if (fresh.length === 0) return prev
+      if (fresh.length === 0) {
+        if (toastLabel) showToast('Already saved — 0 duplicates added')
+        return 0
+      }
       const nextEvents = [...prev.events, ...fresh]
-      const nextMandates = reconcileMandates(nextEvents, prev.mandates)
-      return {
+      const nextState: PersistedState = {
         events: nextEvents,
-        mandates: nextMandates,
-        isDemoMode: false,
+        mandates: reconcileMandates(nextEvents, prev.mandates),
+        isDemoMode: prev.isDemoMode && fresh.every((e) => e.source === 'demo'),
         lastSyncedAt: Date.now(),
       }
-    })
-    if (toastLabel) showToast(toastLabel)
-    return addedCount
-  }, [showToast])
+      stateRef.current = nextState
+      setState(nextState)
+      if (toastLabel) showToast(toastLabel)
+      return fresh.length
+    },
+    [showToast]
+  )
 
   const syncAndroidBackgroundQueue = useCallback(async (): Promise<number> => {
     const queued = await drainAndroidPendingAlerts()
@@ -150,11 +180,7 @@ export function App() {
     setClipboardCandidate(candidate)
   }, [showToast])
 
-  useEffect(() => {
-    saveState(state)
-  }, [state])
-
-  // Cross-platform native setup: status bar, Android queue drain, iOS Shortcuts URL scheme
+  // Cross-platform native setup: status bar, Android queue drain, back button, iOS Shortcuts URL scheme
   useEffect(() => {
     void initNativeChrome()
 
@@ -173,6 +199,30 @@ export function App() {
       },
       onResume: () => {
         void syncAndroidBackgroundQueue()
+      },
+      onBackButton: () => {
+        const cur = backStateRef.current
+        if (cur.showPrivacyPolicy) {
+          setShowPrivacyPolicy(false)
+          return true
+        }
+        if (cur.showOnboarding) {
+          setShowOnboarding(false)
+          return true
+        }
+        if (cur.showAddModal) {
+          setShowAddModal(false)
+          return true
+        }
+        if (cur.selectedMandateId) {
+          setSelectedMandateId(null)
+          return true
+        }
+        if (cur.view !== 'overview') {
+          setView('overview')
+          return true
+        }
+        return false
       },
     }).then((fn) => {
       cleanup = fn
@@ -198,19 +248,45 @@ export function App() {
   }, [ingestRawInputs, syncAndroidBackgroundQueue])
 
   function handleIngestEvents(newEvents: ParsedSmsEvent[]) {
+    const prev = stateRef.current
+    const existingIds = new Set(prev.events.map((e) => e.id))
+    const fresh = newEvents.filter((e) => !existingIds.has(e.id))
+    if (fresh.length === 0) {
+      showToast('Already saved — 0 duplicates added')
+      return
+    }
+    const mergedEvents = [...prev.events, ...fresh]
+    const nextState: PersistedState = {
+      events: mergedEvents,
+      mandates: reconcileMandates(mergedEvents, prev.mandates),
+      isDemoMode: prev.isDemoMode && fresh.every((e) => e.source === 'demo'),
+      lastSyncedAt: Date.now(),
+    }
+    stateRef.current = nextState
+    setState(nextState)
+    showToast(`Saved ${fresh.length} new alert(s) locally`)
+  }
+
+  function handleReparseEvents() {
     setState((prev) => {
-      const existingIds = new Set(prev.events.map((e) => e.id))
-      const fresh = newEvents.filter((e) => !existingIds.has(e.id))
-      const mergedEvents = [...prev.events, ...fresh]
-      const nextMandates = reconcileMandates(mergedEvents, prev.mandates)
+      const reparsed = prev.events.map((ev) => {
+        if (ev.eventType === 'ignored_otp' || ev.eventType === 'ignored_promo') return ev
+        return parseSmsMessage({
+          id: ev.id,
+          sender: ev.sender,
+          body: ev.redactedBody,
+          timestamp: ev.timestamp,
+          source: ev.source,
+        })
+      })
       return {
-        events: mergedEvents,
-        mandates: nextMandates,
-        isDemoMode: prev.isDemoMode && fresh.every((e) => e.source === 'demo'),
+        ...prev,
+        events: reparsed,
+        mandates: reconcileMandates(reparsed, prev.mandates),
         lastSyncedAt: Date.now(),
       }
     })
-    showToast(`Scanned ${newEvents.length} SMS locally`)
+    showToast('Re-scanned saved alerts with learned format')
   }
 
   function handleUpdateMandate(id: string, patch: Partial<Mandate>) {
@@ -223,13 +299,22 @@ export function App() {
   }
 
   function handleDeleteMandate(id: string) {
-    setState((prev) => ({
-      ...prev,
-      mandates: prev.mandates.filter((m) => m.id !== id),
-      lastSyncedAt: Date.now(),
-    }))
+    setState((prev) => {
+      const target = prev.mandates.find((m) => m.id === id)
+      const removeEventIds = new Set(target?.eventIds ?? [])
+      return {
+        ...prev,
+        // Strip linked events so deleted mandates never resurrect on next SMS scan
+        events:
+          removeEventIds.size > 0
+            ? prev.events.filter((e) => !removeEventIds.has(e.id))
+            : prev.events,
+        mandates: prev.mandates.filter((m) => m.id !== id),
+        lastSyncedAt: Date.now(),
+      }
+    })
     setSelectedMandateId(null)
-    showToast('Mandate removed')
+    showToast('Mandate removed permanently')
   }
 
   function handleAddManual(mandate: Mandate) {
@@ -242,13 +327,45 @@ export function App() {
     showToast(`Added ${mandate.merchantName}`)
   }
 
+  function handleImportMandates(imported: Mandate[]) {
+    if (imported.length === 0) return
+    const prev = stateRef.current
+    const existingKeys = new Set(
+      prev.mandates.map(
+        (m) => `${m.merchantKey}::${(m.upiApp || m.issuer).toLowerCase()}::${m.amount}`
+      )
+    )
+    const fresh = imported.filter(
+      (m) =>
+        !existingKeys.has(
+          `${m.merchantKey}::${(m.upiApp || m.issuer).toLowerCase()}::${m.amount}`
+        )
+    )
+    if (fresh.length === 0) {
+      showToast('All listed mandates already exist')
+      return
+    }
+    const nextState: PersistedState = {
+      ...prev,
+      mandates: [...fresh, ...prev.mandates],
+      isDemoMode: false,
+      lastSyncedAt: Date.now(),
+    }
+    stateRef.current = nextState
+    setState(nextState)
+    showToast(`Imported ${fresh.length} mandate(s) from portal list`)
+  }
+
   function handleClearDemo() {
-    setState({ events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() })
-    showToast('Demo inbox cleared — ready for your SMS')
+    const next: PersistedState = { events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() }
+    stateRef.current = next
+    setState(next)
+    showToast('Demo inbox cleared — ready for your real mandates')
   }
 
   function handleResetDemo() {
     const demo = createInitialDemoState()
+    stateRef.current = demo
     setState(demo)
     setSelectedMandateId(null)
     showToast('Demo inbox reloaded')
@@ -256,17 +373,31 @@ export function App() {
 
   function handleClearAll() {
     clearAllStorage()
-    setState({ events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() })
+    const next: PersistedState = { events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() }
+    stateRef.current = next
+    setState(next)
     setSelectedMandateId(null)
     showToast('All local data wiped')
   }
 
-  const navItems: Array<{ id: AppView; label: string; icon: typeof LayoutDashboard; badge?: number; danger?: boolean }> = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: urgentCount + zombieCount || undefined, danger: zombieCount > 0 },
+  const navItems: Array<{
+    id: AppView
+    label: string
+    icon: typeof LayoutDashboard
+    badge?: number
+    danger?: boolean
+  }> = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: LayoutDashboard,
+      badge: urgentCount + zombieCount || undefined,
+      danger: zombieCount > 0,
+    },
     { id: 'mandates', label: 'Mandates', icon: Layers },
     { id: 'calendar', label: 'Calendar', icon: CalendarDays },
     { id: 'scanner', label: 'SMS Scan', icon: ScanText },
-    { id: 'cancel-hub', label: 'Cancel Hub', icon: LifeBuoy },
+    { id: 'cancel-hub', label: 'MyUPI Hub', icon: LifeBuoy },
   ]
 
   const meta = VIEW_META[view]
@@ -281,7 +412,7 @@ export function App() {
           </div>
           <div>
             <div className="brand-name">MandateGuard</div>
-            <div className="brand-sub">Local SMS AutoPay Guard</div>
+            <div className="brand-sub">Local AutoPay Guard</div>
           </div>
         </div>
 
@@ -348,11 +479,21 @@ export function App() {
 
         <main className="content">
           {clipboardCandidate && (
-            <div className="demo-banner" style={{ background: 'var(--emerald-bg)', borderColor: 'var(--emerald-border)', color: 'var(--emerald-700)' }}>
+            <div
+              className="demo-banner"
+              style={{
+                background: 'var(--emerald-bg)',
+                borderColor: 'var(--emerald-border)',
+                color: 'var(--emerald-700)',
+              }}
+            >
               <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <ClipboardPaste size={15} />
                 <strong>AutoPay SMS detected in clipboard:</strong>{' '}
-                <span>{clipboardCandidate.body.slice(0, 80)}{clipboardCandidate.body.length > 80 ? '…' : ''}</span>
+                <span>
+                  {clipboardCandidate.body.slice(0, 80)}
+                  {clipboardCandidate.body.length > 80 ? '…' : ''}
+                </span>
               </span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -407,6 +548,7 @@ export function App() {
               events={state.events}
               shieldStats={shieldStats}
               onIngestEvents={handleIngestEvents}
+              onReparseEvents={handleReparseEvents}
             />
           )}
 
@@ -426,6 +568,7 @@ export function App() {
               onClearAll={handleClearAll}
               onSyncAndroid={syncAndroidBackgroundQueue}
               onCheckClipboard={handleCheckClipboard}
+              onImportMandates={handleImportMandates}
               onOpenWizard={() => setShowOnboarding(true)}
               onToast={showToast}
             />
@@ -490,7 +633,14 @@ export function App() {
             }
             setShowOnboarding(false)
             if (startFresh) {
-              setState({ events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() })
+              const next: PersistedState = {
+                events: [],
+                mandates: [],
+                isDemoMode: false,
+                lastSyncedAt: Date.now(),
+              }
+              stateRef.current = next
+              setState(next)
               showToast('Started fresh — ready for your real AutoPay alerts')
             }
             if (navigateTo) setView(navigateTo)
@@ -498,9 +648,7 @@ export function App() {
         />
       )}
 
-      {showPrivacyPolicy && (
-        <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />
-      )}
+      {showPrivacyPolicy && <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />}
 
       {/* Toast Feedback */}
       {toast && (
