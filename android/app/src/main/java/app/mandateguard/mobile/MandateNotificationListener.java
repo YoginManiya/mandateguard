@@ -45,7 +45,27 @@ public class MandateNotificationListener extends NotificationListenerService {
     ));
 
     @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        // Capture any already-unread AutoPay alerts currently sitting in the notification shade
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active != null) {
+                for (StatusBarNotification sbn : active) {
+                    processNotification(sbn);
+                }
+            }
+        } catch (Exception ignored) {
+            // Device may restrict active notification enumeration transiently
+        }
+    }
+
+    @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        processNotification(sbn);
+    }
+
+    private void processNotification(StatusBarNotification sbn) {
         if (sbn == null || !ALLOWED_PACKAGES.contains(sbn.getPackageName())) return;
         Notification notification = sbn.getNotification();
         if (notification == null) return;

@@ -15,7 +15,9 @@ import { CancelHubView } from './components/CancelHubView'
 import { CalendarView } from './components/CalendarView'
 import { MandateDrawer } from './components/MandateDrawer'
 import { MandatesView } from './components/MandatesView'
+import { OnboardingModal } from './components/OnboardingModal'
 import { OverviewView } from './components/OverviewView'
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal'
 import { ScannerView } from './components/ScannerView'
 import { computeShieldStats, reconcileMandates } from './parser/reconciler'
 import { parseSmsMessage } from './parser/smsParser'
@@ -35,6 +37,8 @@ import {
   saveState,
   type PersistedState,
 } from './utils/storage'
+
+const ONBOARDING_KEY = 'mandateguard_onboarded_v1'
 
 declare global {
   interface Window {
@@ -70,6 +74,14 @@ export function App() {
   const [view, setView] = useState<AppView>('overview')
   const [selectedMandateId, setSelectedMandateId] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ONBOARDING_KEY) !== '1'
+    } catch {
+      return false
+    }
+  })
+  const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false)
   const [disputeMandateId, setDisputeMandateId] = useState<string | null>(null)
   const [clipboardCandidate, setClipboardCandidate] = useState<RawSmsInput | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -414,6 +426,7 @@ export function App() {
               onClearAll={handleClearAll}
               onSyncAndroid={syncAndroidBackgroundQueue}
               onCheckClipboard={handleCheckClipboard}
+              onOpenWizard={() => setShowOnboarding(true)}
               onToast={showToast}
             />
           )}
@@ -461,6 +474,32 @@ export function App() {
       {/* Add Manual Subscription Modal */}
       {showAddModal && (
         <AddManualModal onClose={() => setShowAddModal(false)} onAdd={handleAddManual} />
+      )}
+
+      {/* First-Launch Onboarding & Permission Setup Wizard */}
+      {showOnboarding && (
+        <OnboardingModal
+          mandates={state.mandates}
+          onViewPrivacyPolicy={() => setShowPrivacyPolicy(true)}
+          onToast={showToast}
+          onComplete={({ startFresh, navigateTo }) => {
+            try {
+              localStorage.setItem(ONBOARDING_KEY, '1')
+            } catch {
+              // Ignore
+            }
+            setShowOnboarding(false)
+            if (startFresh) {
+              setState({ events: [], mandates: [], isDemoMode: false, lastSyncedAt: Date.now() })
+              showToast('Started fresh — ready for your real AutoPay alerts')
+            }
+            if (navigateTo) setView(navigateTo)
+          }}
+        />
+      )}
+
+      {showPrivacyPolicy && (
+        <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />
       )}
 
       {/* Toast Feedback */}

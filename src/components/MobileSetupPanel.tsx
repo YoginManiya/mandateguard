@@ -24,6 +24,7 @@ interface MobileSetupPanelProps {
   mandates: Mandate[]
   onSyncAndroid: () => Promise<number>
   onCheckClipboard: () => Promise<void>
+  onOpenWizard?: () => void
   onToast: (msg: string) => void
 }
 
@@ -31,6 +32,7 @@ export function MobileSetupPanel({
   mandates,
   onSyncAndroid,
   onCheckClipboard,
+  onOpenWizard,
   onToast,
 }: MobileSetupPanelProps) {
   const { platform, isNative } = getPlatformInfo()
@@ -202,6 +204,11 @@ export function MobileSetupPanel({
             <button type="button" className="btn btn-secondary btn-sm" onClick={onCheckClipboard}>
               <ClipboardPaste size={14} /> Check Clipboard SMS
             </button>
+            {onOpenWizard && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenWizard}>
+                <Settings size={14} /> Setup Wizard
+              </button>
+            )}
           </div>
         </div>
         {reminderStatus && (

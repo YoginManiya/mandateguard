@@ -23,6 +23,7 @@ interface CancelHubViewProps {
   onClearAll: () => void
   onSyncAndroid: () => Promise<number>
   onCheckClipboard: () => Promise<void>
+  onOpenWizard?: () => void
   onToast: (msg: string) => void
 }
 
@@ -35,6 +36,7 @@ export function CancelHubView({
   onClearAll,
   onSyncAndroid,
   onCheckClipboard,
+  onOpenWizard,
   onToast,
 }: CancelHubViewProps) {
   const [userSelectedId, setUserSelectedId] = useState<string | null>(initialDisputeMandateId ?? null)
@@ -244,6 +246,7 @@ export function CancelHubView({
         mandates={mandates}
         onSyncAndroid={onSyncAndroid}
         onCheckClipboard={onCheckClipboard}
+        onOpenWizard={onOpenWizard}
         onToast={onToast}
       />
 
