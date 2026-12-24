@@ -16,6 +16,18 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    flavorDimensions = ["distribution"]
+    productFlavors {
+        playStore {
+            dimension "distribution"
+        }
+        demo {
+            dimension "distribution"
+            applicationIdSuffix ".demo"
+            versionNameSuffix "-demo"
+            resValue "string", "app_name", "MandateGuard Demo"
+        }
+    }
     signingConfigs {
         release {
             def keystorePath = System.getenv("KEYSTORE_PATH")

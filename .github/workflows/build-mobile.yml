@@ -39,15 +39,20 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
-      - name: Build Android debug APK
+      - name: Build Android APKs (playStore + demo-safe)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assemblePlayStoreDebug assembleDemoDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: mandateguard-android-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: mandateguard-demo-safe-apk
+          path: android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mandateguard-playstore-apk
+          path: android/app/build/outputs/apk/playStore/debug/app-playStore-debug.apk
           retention-days: 30
 
   ios-simulator-build:
