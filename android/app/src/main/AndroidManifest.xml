@@ -78,5 +78,8 @@
         <package android:name="com.dreamplug.androidapp" />
         <package android:name="com.whatsapp" />
         <package android:name="com.android.vending" />
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 </manifest>

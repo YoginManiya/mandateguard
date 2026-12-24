@@ -15,7 +15,7 @@ import { HUB_APPS, type HubAppItem } from '../data/myUpiApps'
 import { draftsToMandates, parsePortalMandateList } from '../parser/portalImporter'
 import { formatInr } from '../parser/smsParser'
 import type { Mandate } from '../types/mandate'
-import { launchExternalAppOrUrl } from '../utils/mobileBridge'
+import { launchExternalAppOrUrl, openInAppBrowser } from '../utils/mobileBridge'
 import type { LastLaunchedApp, MyUpiFilterKey } from '../utils/uiState'
 
 interface MyUpiAppLauncherProps {
@@ -100,9 +100,9 @@ export function MyUpiAppLauncher({
   }, [importText, showImporterFor])
 
   async function handleOpenOfficialPortal() {
-    onAppLaunched('MyUPI')
-    await launchExternalAppOrUrl({ webUrl: NPCI_MYUPI_URL })
-    onToast('Opened official NPCI MyUPI')
+    // Open directly inside native Chrome Custom Tabs (Android) / SFSafariViewController (iOS)
+    // with zero JS injection, zero scraping, and zero copy-paste nagging.
+    await openInAppBrowser(NPCI_MYUPI_URL)
   }
 
   async function handleOneTapLaunch(app: HubAppItem) {
@@ -165,7 +165,7 @@ export function MyUpiAppLauncher({
           >
             <ClipboardPaste size={15} />
             <span>
-              Back from <strong>{lastLaunchedApp.name}</strong> · Import AutoPays
+              Back from <strong>{lastLaunchedApp.name}</strong> · Add manually
             </span>
           </button>
           <button
@@ -180,34 +180,27 @@ export function MyUpiAppLauncher({
         </div>
       )}
 
-      {/* Primary Action: Real NPCI MyUPI Auto-Verify Portal */}
+      {/* Primary Action: Opens official NPCI MyUPI inside the app (no scraping / no copy-paste) */}
       <section className="npci-hero-card">
         <div className="npci-hero-head">
           <ShieldCheck size={20} color="#34d399" />
           <span>Official NPCI MyUPI</span>
         </div>
         <p className="npci-hero-copy">
-          Verifies via PhonePe, Paytm or BHIM in 1–2 seconds and shows every UPI AutoPay across your apps.
+          Opens right inside MandateGuard. Tap PhonePe, Paytm or BHIM to verify in 1–2 seconds and view or revoke all your UPI AutoPays.
         </p>
         <div className="npci-hero-actions">
           <button
             type="button"
             className="btn btn-primary"
-            style={{ flex: 1 }}
+            style={{ width: '100%' }}
             onClick={() => void handleOpenOfficialPortal()}
           >
-            Open upihelp.npci.org.in <ExternalLink size={14} />
-          </button>
-          <button
-            type="button"
-            className="btn npci-import-btn"
-            onClick={() => setShowImporterFor(lastLaunchedApp?.name || 'MyUPI')}
-          >
-            <ClipboardPaste size={14} /> Import
+            Open MyUPI Inside App <ExternalLink size={14} />
           </button>
         </div>
         <p className="npci-hero-honest">
-          PhonePe only returns AutoPay data to NPCI&apos;s signed site — third-party apps can&apos;t auto-pull it.
+          Private &amp; safe: MandateGuard does not read, scrape, or copy any data from NPCI&apos;s page.
         </p>
       </section>
 

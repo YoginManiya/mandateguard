@@ -1,4 +1,5 @@
 import { App as CapApp } from '@capacitor/app'
+import { Browser } from '@capacitor/browser'
 import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
@@ -67,8 +68,29 @@ export async function getNativeCapabilities(): Promise<NativeCapabilities> {
 }
 
 /**
+ * Opens an official URL inside MandateGuard using native Chrome Custom Tabs (Android)
+ * or SFSafariViewController (iOS) — preserving UPI app-switch redirects with zero scraping.
+ */
+export async function openInAppBrowser(url: string): Promise<'in_app' | 'web'> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await Browser.open({
+        url,
+        toolbarColor: '#0F172A',
+        presentationStyle: 'fullscreen',
+      })
+      return 'in_app'
+    } catch {
+      // Fallback below
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+  return 'web'
+}
+
+/**
  * Opens an official installed Android UPI/Bank app directly via package name,
- * or safely falls back to the official portal URL / Play Store / App Store link.
+ * or opens the official portal inside the native in-app browser (Custom Tab / Safari view).
  */
 export async function launchExternalAppOrUrl(params: {
   androidPackage?: string
@@ -79,10 +101,10 @@ export async function launchExternalAppOrUrl(params: {
   const fallback =
     platform === 'ios' && params.iosStoreUrl ? params.iosStoreUrl : params.webUrl
 
-  if (platform === 'android' && Capacitor.isNativePlatform()) {
+  if (platform === 'android' && Capacitor.isNativePlatform() && params.androidPackage) {
     try {
       const res = await MandateGuardNative.launchAppOrUrl({
-        packageName: params.androidPackage || '',
+        packageName: params.androidPackage,
         fallbackUrl: fallback,
       })
       return res?.opened || 'url'
@@ -91,7 +113,7 @@ export async function launchExternalAppOrUrl(params: {
     }
   }
 
-  window.open(fallback, '_blank', 'noopener,noreferrer')
+  await openInAppBrowser(fallback)
   return 'url'
 }
 
