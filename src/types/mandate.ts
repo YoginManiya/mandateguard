@@ -83,6 +83,10 @@ export interface ParsedSmsEvent {
   frequency: Frequency | null
   isTrialHint: boolean
   confidence: number // 0 to 1
+  currency?: 'INR' | 'USD' | 'EUR' | 'GBP'
+  needsReview?: boolean
+  parseMethod?: 'rule_pack' | 'learned_template' | 'structural_scorer' | 'privacy_shield'
+  channel?: 'sms' | 'email' | 'push'
   source: 'paste' | 'xml_import' | 'json_import' | 'demo' | 'manual'
   ignoreReason?: string
 }

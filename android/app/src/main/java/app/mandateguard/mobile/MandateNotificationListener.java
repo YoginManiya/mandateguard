@@ -13,22 +13,35 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Google Play-compliant background reader for bank, UPI, and SMS notifications.
- * Stores strictly redacted AutoPay alerts in local SharedPreferences (zero cloud upload).
+ * Google Play-compliant background reader for SMS, UPI, and bank email notifications.
+ * Strictly requires in-app Prominent Disclosure + explicit user opt-in before enabling.
+ * Captures <= ₹500 UPI AutoPay alerts from UPI & email apps after RBI's Jan 2027 SMS rule changes.
+ * Stores strictly redacted AutoPay alerts locally in SharedPreferences (zero cloud upload).
  */
 public class MandateNotificationListener extends NotificationListenerService {
     public static final String PREFS_NAME = "mandateguard_local_queue";
     public static final String KEY_ALERTS = "pending_alerts_json";
-    private static final int MAX_QUEUE = 100;
+    private static final int MAX_QUEUE = 120;
 
     private static final Set<String> ALLOWED_PACKAGES = new HashSet<>(Arrays.asList(
+        // SMS messaging apps
         "com.google.android.apps.messaging",
         "com.samsung.android.messaging",
         "com.android.mms",
+        // UPI apps (still fire instant alerts for <= ₹500 AutoPay debits in Jan 2027!)
         "com.google.android.apps.nbu.paisa.user",
         "com.phonepe.app",
         "net.one97.paytm",
-        "in.org.npci.upiapp"
+        "in.org.npci.upiapp",
+        // Email apps (RBI June 2026 Directions keep email mandatory for all amounts)
+        "com.google.android.gm",
+        "com.microsoft.office.outlook",
+        // Major Indian banking apps
+        "com.snapwork.hdfc",
+        "com.csam.icici.bank.imobile",
+        "com.sbi.lotusintouch",
+        "com.axis.mobile",
+        "com.msf.kbank.mobile"
     ));
 
     @Override
@@ -43,9 +56,10 @@ public class MandateNotificationListener extends NotificationListenerService {
         CharSequence bigTextCs = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         CharSequence textCs = extras.getCharSequence(Notification.EXTRA_TEXT);
 
-        String sender = titleCs != null ? titleCs.toString() : "SMS";
+        String sender = titleCs != null ? titleCs.toString() : "ALERT";
         String body = bigTextCs != null ? bigTextCs.toString() : (textCs != null ? textCs.toString() : "");
 
+        // Strict on-device filter: drops OTPs, personal emails, chats, and non-mandate texts immediately
         if (!PrivacyFilter.shouldProcess(sender, body)) return;
 
         String redacted = PrivacyFilter.redactSensitive(body);
@@ -62,7 +76,6 @@ public class MandateNotificationListener extends NotificationListenerService {
             item.put("timestamp", timestamp);
             queue.put(item);
 
-            // Keep queue bounded
             JSONArray trimmed = new JSONArray();
             int start = Math.max(0, queue.length() - MAX_QUEUE);
             for (int i = start; i < queue.length(); i++) {

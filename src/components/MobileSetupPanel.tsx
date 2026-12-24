@@ -4,6 +4,7 @@ import {
   Check,
   ClipboardPaste,
   Copy,
+  Lock,
   RefreshCw,
   Settings,
   Smartphone,
@@ -16,6 +17,8 @@ import {
   openAndroidNotificationSettings,
   scheduleMandateReminders,
 } from '../utils/mobileBridge'
+import { PrivacyPolicyModal } from './PrivacyPolicyModal'
+import { ProminentDisclosureModal } from './ProminentDisclosureModal'
 
 interface MobileSetupPanelProps {
   mandates: Mandate[]
@@ -34,6 +37,8 @@ export function MobileSetupPanel({
   const [androidEnabled, setAndroidEnabled] = useState(false)
   const [copiedShortcut, setCopiedShortcut] = useState(false)
   const [reminderStatus, setReminderStatus] = useState<string | null>(null)
+  const [showDisclosure, setShowDisclosure] = useState(false)
+  const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false)
 
   useEffect(() => {
     if (platform === 'android' && isNative) {
@@ -58,6 +63,12 @@ export function MobileSetupPanel({
     onToast(res.message)
   }
 
+  async function handleAgreeDisclosure() {
+    setShowDisclosure(false)
+    await openAndroidNotificationSettings()
+    onToast('Enable "MandateGuard AutoPay Alert Reader" then return')
+  }
+
   return (
     <section className="stack-lg">
       <div className="two-col">
@@ -66,10 +77,10 @@ export function MobileSetupPanel({
           <div className="card-header" style={{ marginBottom: 0 }}>
             <div>
               <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <Smartphone size={17} color="#059669" /> Android Auto-Read (Real APK)
+                <Smartphone size={17} color="#059669" /> Android Auto-Read (Play Store Ready)
               </h2>
               <p className="card-subtitle">
-                Capacitor Android project in <code>android/</code> — Play Store compliant
+                Capacitor Android project in <code>android/</code> — zero <code>READ_SMS</code> permission
               </p>
             </div>
             {platform === 'android' && isNative ? (
@@ -77,12 +88,12 @@ export function MobileSetupPanel({
                 {androidEnabled ? 'Enabled' : 'Permission Needed'}
               </span>
             ) : (
-              <span className="badge badge-info">Ready to Build</span>
+              <span className="badge badge-info">Store Ready</span>
             )}
           </div>
 
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-            Reads bank, UPI &amp; SMS alerts automatically in the background using{' '}
+            Reads SMS, UPI &amp; bank email alerts locally using{' '}
             <code>MandateNotificationListener.java</code> + on-device <code>PrivacyFilter.java</code>. OTPs are dropped in memory — zero cloud uploads.
           </p>
 
@@ -92,10 +103,7 @@ export function MobileSetupPanel({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={async () => {
-                    await openAndroidNotificationSettings()
-                    onToast('Enable "MandateGuard AutoPay Alert Reader" then return')
-                  }}
+                  onClick={() => setShowDisclosure(true)}
                 >
                   <Settings size={14} /> {androidEnabled ? 'Notification Settings' : 'Enable Auto-Read'}
                 </button>
@@ -112,10 +120,21 @@ export function MobileSetupPanel({
                 </button>
               </>
             ) : (
-              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                Build APK anytime via <code>./gradlew assembleDebug</code> or download from GitHub Actions!
-              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowDisclosure(true)}
+              >
+                <Lock size={13} /> Preview Play Store Disclosure
+              </button>
             )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowPrivacyPolicy(true)}
+            >
+              Privacy Policy
+            </button>
           </div>
         </section>
 
@@ -201,6 +220,21 @@ export function MobileSetupPanel({
           </div>
         )}
       </section>
+
+      {showDisclosure && (
+        <ProminentDisclosureModal
+          onAccept={handleAgreeDisclosure}
+          onDecline={() => setShowDisclosure(false)}
+          onViewPrivacyPolicy={() => {
+            setShowDisclosure(false)
+            setShowPrivacyPolicy(true)
+          }}
+        />
+      )}
+
+      {showPrivacyPolicy && (
+        <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />
+      )}
     </section>
   )
 }

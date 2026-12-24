@@ -164,3 +164,99 @@ describe('mobileBridge — iOS Shortcuts & Deep Link Ingest', () => {
     expect(parseIngestDeepLink('mandateguard://ingest?sender=HDFC')).toBeNull()
   })
 })
+
+import { DEFAULT_RULE_PACK, validateRulePack } from './rulePack'
+import { createLearnedTemplate } from './templateLearner'
+
+describe('Universal Format-Resilient Parser — Bank Format Drift Stress Tests', () => {
+  it('ignores Avl Bal & Credit Limit decoys in reordered 2027 terse alerts', () => {
+    const res = parseSmsMessage({
+      sender: 'AD-HDFCBK',
+      body: 'HDFC: ₹799 recurring Netflix 28Dec. Avl Bal ₹85,420.50. A/c XX4821',
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(res.merchantKey).toBe('netflix')
+    expect(res.amount).toBe(799)
+    expect(res.amount).not.toBe(85420.5)
+    expect(res.dueDate).toBe('2026-12-28')
+    expect(res.maskedAccount).toBe('••4821')
+  })
+
+  it('parses Hinglish AutoPay alerts without English trigger phrases', () => {
+    const res = parseSmsMessage({
+      sender: 'VM-AXISBK',
+      body: 'Alert: Aapka Spotify autopay Rs 119 kal kat jayega from A/c XX6612.',
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.merchantKey).toBe('spotify')
+    expect(res.amount).toBe(119)
+    expect(res.dueDate).toBe('2026-12-25')
+  })
+
+  it('parses raw bank HTML email alerts (.eml) for post-Jan-2027 <=₹500 debits', () => {
+    const res = parseSmsMessage({
+      sender: 'alerts@icicibank.com',
+      body: 'Subject: UPI AutoPay Pre-Debit Alert\n<html><body><div>Dear Customer, Your mandate of <b>&#8377;299.00</b> towards JioHotstar is scheduled on 27-Dec-2026 via PhonePe. Avl Bal: Rs.42,100.</div></body></html>',
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(res.channel).toBe('email')
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.merchantKey).toBe('jiohotstar')
+    expect(res.amount).toBe(299)
+    expect(res.dueDate).toBe('2026-12-27')
+    expect(res.upiApp).toBe('PhonePe')
+  })
+
+  it('parses international USD / EUR recurring subscriptions', () => {
+    const res = parseSmsMessage({
+      sender: 'AX-SBICRD',
+      body: 'Alert: Auto-renewal of $20.00 at OpenAI tomorrow on Card XX9012. Monthly plan.',
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(res.eventType).toBe('pre_debit')
+    expect(res.currency).toBe('USD')
+    expect(res.amount).toBe(20)
+    expect(res.merchantKey).toBe('chatgpt')
+  })
+
+  it('learns unseen bank formats via PII-free structural templates and parses future alerts at 96% confidence', () => {
+    const unseen = 'NEWBNK Notice [SI-88421]: Rs.399.00 streambox subscription cycle 29/12.'
+    const before = parseSmsMessage({
+      sender: 'VK-NEWBNK',
+      body: unseen,
+      timestamp: new Date('2026-12-24T08:00:00Z').getTime(),
+    })
+    expect(before.needsReview).toBe(true)
+
+    const tpl = createLearnedTemplate({
+      sender: 'VK-NEWBNK',
+      body: unseen,
+      eventType: 'pre_debit',
+      merchantName: 'StreamBox',
+      frequency: 'monthly',
+    })
+    // Ensures PII/real amount is NOT stored inside the skeleton!
+    expect(tpl.skeleton).not.toContain('399')
+
+    const nextMonth = parseSmsMessage(
+      {
+        sender: 'VK-NEWBNK',
+        body: 'NEWBNK Notice [SI-99210]: Rs.449.00 streambox subscription cycle 29/01.',
+        timestamp: new Date('2027-01-25T08:00:00Z').getTime(),
+      },
+      { learnedTemplates: [tpl] }
+    )
+    expect(nextMonth.parseMethod).toBe('learned_template')
+    expect(nextMonth.confidence).toBe(0.96)
+    expect(nextMonth.merchantNormalized).toBe('StreamBox')
+    expect(nextMonth.amount).toBe(449)
+    expect(nextMonth.needsReview).toBe(false)
+  })
+
+  it('validates custom hot-updatable rule packs safely', () => {
+    expect(validateRulePack({ version: '2027.1.0' })).toBeNull()
+    const valid = validateRulePack({ ...DEFAULT_RULE_PACK, version: '2027.1.0' })
+    expect(valid?.version).toBe('2027.1.0')
+  })
+})

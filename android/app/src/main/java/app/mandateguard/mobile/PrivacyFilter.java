@@ -4,27 +4,33 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * On-device privacy filter executed BEFORE any notification/SMS reaches local storage or WebView.
+ * Format-independent on-device privacy filter executed BEFORE any notification/SMS reaches local storage.
  * Drops OTPs, verification codes, personal chats, and promotional spam immediately in memory.
+ * Supports English + Hinglish + multi-currency + RBI Jan 2027 email/UPI alerts (<= ₹500).
  */
 public final class PrivacyFilter {
     private static final Pattern KNOWN_BANK_SENDER = Pattern.compile(
-        "(HDFCBK|ICICIB|SBIINB|SBIPSG|SBICRD|AXISBK|KOTAKB|IDFCFB|INDUSB|YESBNK|FEDBNK|PNBSMS|BOBTXN|CANBNK|AMEXIN|PHONPE|GPAY|PAYTMB|NPCI|UPI|RAZORPAY|SIHUB)",
+        "(HDFC|ICICI|SBI|AXIS|KOTAK|IDFC|INDUS|YESB|FEDB|PNB|BOB|CANB|AIRP|AMEX|PHONPE|GPAY|PAYTM|NPCI|UPI|RAZORPAY|SIHUB|APPLE|GOOGLE)",
         Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern OTP_PATTERN = Pattern.compile(
-        "\\b(otp|one[\\s-]?time[\\s-]?password|verification\\s+code|login\\s+code|security\\s+code|do\\s+not\\s+share|secret\\s+code|mpin|cvv)\\b",
+        "\\b(otp|one[\\s-]?time[\\s-]?password|verification\\s+code|login\\s+code|security\\s+code|do\\s+not\\s+share|secret\\s+code|passcode|mpin|cvv)\\b",
         Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern MANDATE_SIGNAL = Pattern.compile(
-        "\\b(autopay|auto[\\s-]?debit|auto[\\s-]?pay|e[\\s-]?mandate|mandate|pre[\\s-]?debit|standing\\s+instruction|recurring|enach|nach|sihub|subscription|renew(al|ed)?)\\b",
+        "\\b(autopay|auto[\\s-]?debit|auto[\\s-]?pay|auto[\\s-]?renew|e[\\s-]?mandate|mandate|pre[\\s-]?debit|standing\\s+inst|recurring|enach|nach|ecs|sihub|subscription|renew(al|ed|s)?|kat\\s+jayega|katne\\s+wala|trial\\s+ends)\\b",
         Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern PROMO_PATTERN = Pattern.compile(
         "\\b(pre[\\s-]?approved|instant\\s+(personal\\s+)?loan|flat\\s+\\d+%?\\s+off|win\\s+cashback|claim\\s+(your\\s+)?voucher|apply\\s+now|limited\\s+period\\s+offer)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern CURRENCY_PATTERN = Pattern.compile(
+        "(rs\\.?|inr|₹|usd|\\$|eur|€|gbp|£)\\s*\\d",
         Pattern.CASE_INSENSITIVE
     );
 
@@ -41,8 +47,7 @@ public final class PrivacyFilter {
         if (!hasMandate) return false;
 
         boolean knownSender = sender != null && KNOWN_BANK_SENDER.matcher(sender).find();
-        String lower = body.toLowerCase();
-        boolean hasCurrency = lower.contains("rs") || lower.contains("inr") || body.contains("₹");
+        boolean hasCurrency = CURRENCY_PATTERN.matcher(body).find();
         return knownSender || hasCurrency;
     }
 
